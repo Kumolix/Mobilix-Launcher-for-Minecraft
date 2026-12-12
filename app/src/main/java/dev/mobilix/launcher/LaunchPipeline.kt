@@ -455,7 +455,7 @@ private fun MainActivity.prepareRuntime(p: LaunchPlan) {
     val nativesVer = if (lwjglVer.startsWith("3.4")) "3.4.3" else lwjglVer
     if (nativesVer != lwjglVer) log("LWJGL: для игры $lwjglVer берём нативные библиотеки $nativesVer")
     // 26.1/26.2 (LWJGL 3.4.x): сначала набор из yuyi2439/AndroidLWJGL, при отсутствии нужной версии — остальные источники как раньше
-    val lwjglPath = ensureLwjgl(nativesVer, if (lwjglVer.startsWith("3.4")) "yuyi2439/AndroidLWJGL" else null)
+    val lwjglPath = ensureLwjgl(nativesVer, if (lwjglVer.startsWith("3.4")) "yuyi2439/AndroidLWJGL" else null, mcNewGen(p.baseVer))
     // В наборе 3.4.x свой libopenal.so зависит от libc++_shared.so, которой нет в системе. В APK есть собственный libopenal.so
     // (c++_static), поэтому лишний убираем: игра подхватит библиотеку из папки приложения
     if (lwjglPath != null && File(applicationInfo.nativeLibraryDir, "libopenal.so").exists()) {
@@ -493,7 +493,10 @@ private fun MainActivity.prepareRuntime(p: LaunchPlan) {
     p.lwjglPath = lwjglPath
     // JNA из jar игры содержит только glibc-библиотеку, на Android (bionic) она не грузится: oshi и системная информация падают
     // с «Could not initialize class com.sun.jna.Native». Как в Amethyst/Pojav, берём libjnidispatch.so из AAR той же версии
-    p.jnaPath = ensureJna(p.jnaVer)
+    // только 26.3+: у JNA «5.19.1-mojang» нет AAR в Maven (404), берём обычную 5.19.1, затем 5.17.0 (с ней 26.3 запускалась)
+    p.jnaPath = if (BuildConfig.LABS && mcNewGen(p.baseVer) && p.jnaVer.endsWith("-mojang"))
+        ensureJna(p.jnaVer.removeSuffix("-mojang")) ?: ensureJna("5.17.0") ?: ensureJna(p.jnaVer)
+    else ensureJna(p.jnaVer)
     // что запускали: по этим данным checkLastCrash решает, нужна ли подмена, и не крутится по кругу, если подмена уже была
     prefs.edit().putString("jnaVerLast", p.jnaOrig).putBoolean("jnaRunSwapped", p.jnaVer != p.jnaOrig).apply()
     p.useGl4es = useGl4es
@@ -654,6 +657,8 @@ private fun MainActivity.buildJvmCommand(p: LaunchPlan) {
     cmd.add("-Djava.io.tmpdir=${cacheDir.path}")
     cmd.add("-Duser.home=${gameDir.path}")
     cmd.add("-Djava.awt.headless=true")
+    // 26.3+ грузит STB через jemalloc, а в наборе LWJGL 3.4 для Android libjemalloc.so нет: просим системный аллокатор (только 26.3+)
+    if (BuildConfig.LABS && mcNewGen(p.baseVer)) cmd.add("-Dorg.lwjgl.system.allocator=system")
     // как в Amethyst/Pojav: Forge 1.14+ открывает раннее окно через GLFW (у нас его нет), Fabric/Quilt при ошибке запускают отдельный
     // процесс с окном, posix_spawn на Android не работает (нет jspawnhelper), число ядер берём у системы
     cmd.add("-XX:+IgnoreUnrecognizedVMOptions")   // на случай старого Java 8 без -XX:ActiveProcessorCount

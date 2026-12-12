@@ -1358,9 +1358,15 @@ class MainActivity : Activity() {
         col = colS
         col.addView(Button(this).apply {
             text = tr("Открыть папку игры", "Open game folder"); isAllCaps = false; setTextColor(Th.chipText); background = sel(Th.chip)
-            setOnClickListener { openGameFolder() }
+            setOnClickListener {
+                if (!BuildConfig.LABS) { openGameFolder(); return@setOnClickListener }
+                android.app.AlertDialog.Builder(this@MainActivity).setTitle(tr("Файлы игры", "Game files"))
+                    .setItems(arrayOf(tr("Открыть в проводнике (системном)", "Open in file manager (system)"), tr("Открыть во встроенном проводнике", "Open in built-in explorer"))) { _, i ->
+                        if (i == 0) openGameFolder() else openBuiltinExplorer(curGameDir().apply { mkdirs() })
+                    }.show()
+            }
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46)).apply { topMargin = dp(14) })
-        col.addView(note(tr("Откроется «Мои файлы» (Samsung) или стандартный проводник. Путь также скопирован в буфер.", "Opens My Files (Samsung) or the system file manager. The path is also copied.")))
+        col.addView(note((if (BuildConfig.LABS) tr("Системный проводник или встроенный (если системный не видит папку: краш-репорты, логи). Путь копируется в буфер.", "System file manager or the built-in one (if the system one cannot see the folder: crash reports, logs). The path is copied.") else tr("Откроется «Мои файлы» (Samsung) или стандартный проводник. Путь также скопирован в буфер.", "Opens My Files (Samsung) or the system file manager. The path is also copied."))))
         col.addView(Button(this).apply {
             text = tr("Импорт файлов из памяти телефона", "Import files from phone storage"); isAllCaps = false; setTextColor(Th.chipText); background = sel(Th.chip)
             setOnClickListener { importFiles() }
@@ -3289,6 +3295,13 @@ internal fun MainActivity.gameFolderName(base: String, legacy: Boolean, profile:
         profile.contains("forge", true) -> "forge"; else -> null
     }
     return "game-$base" + (kind?.let { "-$it" } ?: "")
+}
+
+/** Игра 26.3 и новее (без учёта режима MobiLabs): для них нужны отдельные нативы, JNA и аллокатор. */
+internal fun mcNewGen(id: String): Boolean {
+    val m = Regex("^(\\d{2})\\.(\\d+)").find(id) ?: return false
+    val major = m.groupValues[1].toInt(); val minor = m.groupValues[2].toInt()
+    return major > 26 || (major == 26 && minor >= 3)
 }
 
 /** Версии Minecraft 26.3 и новее (SDL3 вместо GLFW) лаунчер пока не поддерживает: в списках версий их не показываем. */

@@ -105,13 +105,13 @@ internal fun MainActivity.ensureMobileGlues(): String? {
 // ---------- LWJGL под Android ----------
 
 /** Возвращает значение для -Dorg.lwjgl.librarypath или null, если библиотеки получить не удалось. */
-internal fun MainActivity.ensureLwjgl(version: String, preferRepo: String? = null): String? {
+internal fun MainActivity.ensureLwjgl(version: String, preferRepo: String? = null, newGen: Boolean = false): String? {
     if (version.isEmpty()) {
         log("Версия LWJGL не определена, пропуск.")
         return null
     }
-    // MobiLabs: нативы LWJGL 3.4.x (26.x) лежат в своей папке, набор 3.3.3 для 1.13–1.21 и Forge не затрагивается при смене версий
-    val newSet = BuildConfig.LABS && version.startsWith("3.4")
+    // MobiLabs: нативы для игры 26.3+ лежат в своей папке, всё остальное (включая 26.1/26.2) работает как раньше
+    val newSet = BuildConfig.LABS && newGen && version.startsWith("3.4")
     val dir = File(filesDir, if (newSet) "lwjgl-3.4" else "lwjgl")
     fun hasMain() = dir.exists() && dir.walkTopDown().any { it.isFile && it.name == "liblwjgl.so" }
     // нативные библиотеки должны точно совпадать с jar игры (3.2.2 для 1.17–1.18, 3.3.x для остальных)
