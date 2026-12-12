@@ -275,16 +275,23 @@ internal fun MainActivity.ensureRuntime(root: File, javaMajor: Int): File {
         .firstOrNull { it.exists() && it.length() > 0 }
     if (local != null) log("Найден локальный архив ${local.name}")
     val archive = local ?: downloadRuntime(root)
-    rt.deleteRecursively()
-    rt.mkdirs()
+    // MobiLabs: распаковываем во временную папку и подменяем старую только после успеха (иначе сбой оставлял без Java)
+    val dst = if (BuildConfig.LABS) File(rt.parentFile, rt.name + ".new") else rt
+    dst.deleteRecursively()
+    dst.mkdirs()
     log("Распаковка ${archive.name} (${archive.length() / 1024 / 1024} МБ)...")
-    extractTar(archive, rt)
-    val java = findJava(rt)
-    if (java == null) {
+    extractTar(archive, dst)
+    if (findJava(dst) == null) {
         log("В рантайме нет bin/java. Содержимое:")
-        rt.walkTopDown().maxDepth(3).forEach { log("  " + it.relativeTo(rt).path) }
+        dst.walkTopDown().maxDepth(3).forEach { log("  " + it.relativeTo(dst).path) }
+        if (dst != rt) dst.deleteRecursively()
         throw RuntimeException("Рантайм имеет неожиданную структуру")
     }
+    if (dst != rt) {
+        rt.deleteRecursively()
+        if (!dst.renameTo(rt)) throw RuntimeException("Не удалось установить рантайм")
+    }
+    val java = findJava(rt) ?: throw RuntimeException("Рантайм имеет неожиданную структуру")
     java.parentFile?.listFiles()?.forEach { it.setExecutable(true, false) }
     val home = java.parentFile!!.parentFile!!
     File(home, "release").takeIf { it.exists() }?.readLines()
@@ -295,19 +302,27 @@ internal fun MainActivity.ensureRuntime(root: File, javaMajor: Int): File {
 /** Java 21 для arm / x86 / x86_64: общая часть (universal) + части под ABI (bin-<abi>), обе распаковываются в одну папку. */
 internal fun MainActivity.ensurePojavRuntime(rt: File, ver: Int): File {
     log("Установка Java $ver для $abiId...")
-    rt.deleteRecursively(); rt.mkdirs()
+    // MobiLabs: во временную папку, старый рантайм заменяется только после успешной распаковки
+    val dst = if (BuildConfig.LABS) File(rt.parentFile, rt.name + ".new") else rt
+    dst.deleteRecursively(); dst.mkdirs()
     for (n in listOf("pojav-jre$ver-universal.tar.xz", "pojav-jre$ver-bin-$abiId.tar.xz")) {
         val dest = File(dataRoot(), n)
         log("  скачивание $n")
         downloadBig(MIRROR + n, dest)
         log("  распаковка $n")
-        extractTar(dest, rt)
+        extractTar(dest, dst)
         dest.delete()
     }
-    val java = findJava(rt) ?: run {
-        rt.walkTopDown().maxDepth(3).forEach { log("  " + it.relativeTo(rt).path) }
+    if (findJava(dst) == null) {
+        dst.walkTopDown().maxDepth(3).forEach { log("  " + it.relativeTo(dst).path) }
+        if (dst != rt) dst.deleteRecursively()
         throw RuntimeException("В рантайме нет bin/java")
     }
+    if (dst != rt) {
+        rt.deleteRecursively()
+        if (!dst.renameTo(rt)) throw RuntimeException("Не удалось установить рантайм")
+    }
+    val java = findJava(rt) ?: throw RuntimeException("В рантайме нет bin/java")
     java.parentFile?.listFiles()?.forEach { it.setExecutable(true, false) }
     File(java.parentFile!!.parentFile!!, "release").takeIf { it.exists() }?.readLines()
         ?.firstOrNull { it.startsWith("JAVA_VERSION") }?.let { log("Рантайм: $it") }

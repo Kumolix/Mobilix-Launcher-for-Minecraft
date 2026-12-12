@@ -310,8 +310,45 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
     }
 
     /** Показывает последние строки лога игры на экране. */
+    private val tailBg = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "log-tail").apply { isDaemon = true } }
+    private val tailBusy = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    /** MobiLabs: чтение лога в фоне, на экран — только если лог виден; реже, когда он скрыт. */
+    private fun tailLabs(self: Runnable) {
+        val f = gameLog
+        if (f != null && f.exists() && tailBusy.compareAndSet(false, true)) {
+            tailBg.execute {
+                try {
+                    val text = RandomAccessFile(f, "r").use { raf ->
+                        val len = raf.length(); val start = maxOf(0L, len - 7000)
+                        raf.seek(start)
+                        val buf = ByteArray((len - start).toInt()); raf.readFully(buf)
+                        String(buf, Charsets.UTF_8)
+                    }
+                    val p = Regex("Started serving on (\\d+)").findAll(text).lastOrNull()?.groupValues?.get(1)?.toIntOrNull()
+                    runOnUiThread {
+                        if (logView.isShown) logView.text = text.lines().takeLast(45).joinToString("\n")
+                        if (p != null && p != lastLanPort) {
+                            lastLanPort = p
+                            val shared = try { File(getExternalFilesDir(null) ?: filesDir, "zt-share.txt").takeIf { it.exists() }?.readText()?.trim() } catch (_: Exception) { null }
+                            val ip = shared?.substringBefore(':')
+                            if (!ip.isNullOrEmpty()) {
+                                val t = "[ZeroTier] IP: $ip:$p"
+                                (getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager).setPrimaryClip(android.content.ClipData.newPlainText("ZeroTier", t))
+                                Toast.makeText(this@GameActivity, "$t (скопировано)", Toast.LENGTH_LONG).show()
+                            }
+                        }
+                    }
+                } catch (_: Exception) {
+                } finally { tailBusy.set(false) }
+            }
+        }
+        handler.postDelayed(self, if (logView.isShown) 700 else 2000)
+    }
+
     private val tailer = object : Runnable {
         override fun run() {
+            if (BuildConfig.LABS) { tailLabs(this); return }
             try {
                 val f = gameLog
                 if (f != null && f.exists()) {

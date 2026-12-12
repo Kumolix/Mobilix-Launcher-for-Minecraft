@@ -21,6 +21,8 @@ import java.util.zip.ZipOutputStream
 object WorldBackup {
     const val KEEP = 3
     private val running = java.util.concurrent.atomic.AtomicBoolean(false)
+    @Volatile private var failed = false
+    private const val MAX_TRIES = 3
 
     private fun session(root: File) = File(root, "game-session.json")
     fun endedMarker(root: File) = File(root, "game-session.ended")
@@ -61,8 +63,17 @@ object WorldBackup {
                 val j = JSONObject(s.readText())
                 val gameDir = File(j.getString("gameDir"))
                 val start = j.getLong("start")
-                s.delete(); endedMarker(root).delete()
-                msg = backup(root, gameDir, start)
+                if (BuildConfig.LABS) {
+                    // MobiLabs: метка сессии удаляется только после успешной копии; при сбое (например, нет места) до 3 попыток
+                    failed = false
+                    endedMarker(root).delete()
+                    msg = backup(root, gameDir, start)
+                    val tries = j.optInt("tries", 0) + 1
+                    if (failed && tries < MAX_TRIES) s.writeText(j.put("tries", tries).toString()) else s.delete()
+                } else {
+                    s.delete(); endedMarker(root).delete()
+                    msg = backup(root, gameDir, start)
+                }
             } catch (_: Throwable) {
                 s.delete(); endedMarker(root).delete()
             } finally {
@@ -89,10 +100,22 @@ object WorldBackup {
             if (!tmp.renameTo(out)) throw Exception("rename")
         } catch (e: Throwable) {
             tmp.delete()
+            failed = true
             return null
         }
-        list(root, gameDir).drop(KEEP).forEach { it.delete() }
+        if (BuildConfig.LABS) prunePerWorld(root, gameDir) else list(root, gameDir).drop(KEEP).forEach { it.delete() }
         return "${worlds.size}"
+    }
+
+    /** MobiLabs: копия удаляется, только если у каждого её мира есть KEEP более свежих копий (раньше KEEP считалось на папку). */
+    private fun prunePerWorld(root: File, gameDir: File) {
+        val kept = HashMap<String, Int>()
+        for (z in list(root, gameDir)) {   // от новых к старым
+            val names = try { java.util.zip.ZipFile(z).use { zf ->
+                zf.entries().asSequence().map { it.name.split('/') }.filter { it.size >= 3 && it[0] == "saves" }.map { it[1] }.toSet()
+            } } catch (_: Exception) { continue }   // нечитаемую копию не трогаем
+            if (names.isEmpty() || names.any { (kept[it] ?: 0) < KEEP }) names.forEach { kept[it] = (kept[it] ?: 0) + 1 } else z.delete()
+        }
     }
 
     private fun changedSince(dir: File, t: Long): Boolean {

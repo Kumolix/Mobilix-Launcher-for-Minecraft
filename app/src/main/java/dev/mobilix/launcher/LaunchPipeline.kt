@@ -724,7 +724,8 @@ private fun MainActivity.writeLaunchConfig(p: LaunchPlan) {
     val zink = p.zink
     val turnipLib = p.turnipLib
     val cmd = p.cmd
-    File(root, "launch_command.txt").writeText(cmd.joinToString("\n"))
+    val tokForLog = if (BuildConfig.LABS) authToken() else ""
+    File(root, "launch_command.txt").writeText((if (tokForLog.length > 8) cmd.map { it.replace(tokForLog, "***") } else cmd).joinToString("\n"))
     val mainIdx = cmd.indexOf(mainName)
     val launch = JSONObject()
     launch.put("javaHome", rt.path)

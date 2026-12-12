@@ -122,7 +122,7 @@ internal fun MainActivity.msEnsureSession(): Boolean {
     val rt = prefs.getString("ms_refresh", "") ?: ""
     return try {
         val (c, t) = postForm(MS_TOKEN_URL, mapOf("client_id" to MS_CLIENT, "grant_type" to "refresh_token", "refresh_token" to rt, "scope" to MS_SCOPE))
-        if (c !in 200..299) return false
+        if (c !in 200..299) return BuildConfig.LABS && (c >= 500 || c == 429)   // MobiLabs: 5xx и 429 — не причина просить вход заново
         val j = JSONObject(t)
         val (mc, id, name) = msMinecraftLogin(j.getString("access_token"))
         msSave(mc, id, name, j.optString("refresh_token", rt))
