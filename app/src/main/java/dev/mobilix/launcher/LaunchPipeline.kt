@@ -256,7 +256,7 @@ private fun MainActivity.loadVersionInfo(p: LaunchPlan) {
     }
     // старые версии играют в своей папке: настройки и миры 1.13+ ломают их (options.txt и т.п.)
     val gameDir = (activeBuild()?.let { buildDir(it.optString("id")) }
-        ?: if (legacy) File(root, "game-$baseVer") else File(root, "game")).apply { mkdirs() }
+        ?: File(root, gameFolderName(baseVer, legacy, profile))).apply { mkdirs() }
     if (legacy && child != null && !profile.contains("forge")) throw RuntimeException("Fabric и другие загрузчики для версий 1.12.2 и ниже не поддерживаются, только Forge")
     val oldForge = legacy && child != null
     // 1.0–1.5.2 и Classic стартуют через Frame/Canvas: запускаем их через dev.mobilix.OldMain (без окна AWT)

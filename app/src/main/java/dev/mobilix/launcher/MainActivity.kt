@@ -1331,6 +1331,14 @@ class MainActivity : Activity() {
         })
         col.addView(note(tr("Перед запуском Fabric или Forge лаунчер подбирает скачанным из каталога модам файлы под вашу версию игры и загрузчик, докачивает обязательные зависимости и предупреждает, если чего-то не хватает. Моды другого загрузчика отключаются всегда (папка mods-disabled), это не зависит от переключателя.",
             "Before a Fabric or Forge launch, the launcher picks files for mods downloaded from the catalog that match your game version and loader, downloads required dependencies and warns about anything missing. Mods for another loader are always disabled (mods-disabled folder), regardless of this switch.")))
+        if (BuildConfig.LABS) {
+            col.addView(TextView(this).apply { text = tr("Отдельная папка для каждой версии", "Separate game folder per version"); setTextColor(Th.text); setPadding(0, dp(16), 0, dp(6)) })
+            col.addView(chipRow(listOf(tr("Выкл", "Off"), tr("Вкл", "On")), if (prefs.getBoolean("splitGameDirs", false)) 1 else 0) { i ->
+                prefs.edit().putBoolean("splitGameDirs", i == 1).apply()
+            })
+            col.addView(note(tr("Вкл: у каждой версии (и у каждого загрузчика) свои миры, моды и настройки, новые версии не портят старые. Выкл: версии 1.13 и новее делят одну общую папку, как раньше. Версии до 1.13 всегда идут в своих папках. Уже созданные миры и моды остаются в общей папке и в новую не переносятся. Сборки не затрагиваются.",
+                "On: every version (and loader) gets its own worlds, mods and settings, so newer versions cannot break older ones. Off: versions 1.13 and newer share one folder, as before. Versions before 1.13 always use their own folders. Existing worlds and mods stay in the shared folder and are not moved. Builds are not affected.")))
+        }
         col = colS
         col.addView(TextView(this).apply { text = tr("Резервные копии миров", "World backups"); setTextColor(Th.text); setPadding(0, dp(16), 0, dp(6)) })
         col.addView(chipRow(listOf(tr("Выкл", "Off"), tr("Вкл", "On")), if (prefs.getBoolean("worldBackup", true)) 1 else 0) { i ->
@@ -2736,7 +2744,7 @@ class MainActivity : Activity() {
     internal fun gameDirFor(profile: String): File {
         val base = try { JSONObject(File(dataRoot(), "versions/$profile/$profile.json").readText()).let { it.optString("inheritsFrom", "").ifEmpty { it.optString("jar", "") }.ifEmpty { profile } } } catch (_: Exception) { profile }
         val legacy = try { JSONObject(File(dataRoot(), "versions/$base/$base.json").readText()).optJSONObject("arguments") == null } catch (_: Exception) { false }
-        return File(dataRoot(), if (legacy) "game-$base" else "game")
+        return File(dataRoot(), gameFolderName(base, legacy, profile))
     }
     // ---------- загрузчик версий ----------
     private fun versionsPage(): View {
@@ -3172,7 +3180,7 @@ class MainActivity : Activity() {
         activeBuild()?.let { return buildDir(it.optString("id")).apply { mkdirs() } }
         val base = curBase()
         val legacy = try { JSONObject(File(dataRoot(), "versions/$base/$base.json").readText()).optJSONObject("arguments") == null } catch (_: Exception) { false }
-        return File(dataRoot(), if (legacy) "game-$base" else "game")
+        return File(dataRoot(), gameFolderName(base, legacy, catBuild?.optString("profile") ?: selectedProfile()))
     }
 
     internal fun selectedProfile(): String = prefs.getString("profile", VERSION) ?: VERSION
@@ -3268,8 +3276,24 @@ class MainActivity : Activity() {
 
 }
 
+/**
+ * Имя папки игры. Старые версии (до 1.13) всегда живут в game-<версия>.
+ * MobiLabs: при включённой настройке «Отдельная папка для каждой версии» так же и новые: game-<версия> или game-<версия>-<загрузчик>.
+ */
+internal fun MainActivity.gameFolderName(base: String, legacy: Boolean, profile: String): String {
+    if (legacy) return "game-$base"
+    if (!BuildConfig.LABS || !prefs.getBoolean("splitGameDirs", false)) return "game"
+    val kind = when {
+        profile.startsWith("fabric-loader-") -> "fabric"; profile.startsWith("quilt-loader-") -> "quilt"
+        profile.startsWith("neoforge-") -> "neoforge"; profile.startsWith("corelix-") -> "corelix"
+        profile.contains("forge", true) -> "forge"; else -> null
+    }
+    return "game-$base" + (kind?.let { "-$it" } ?: "")
+}
+
 /** Версии Minecraft 26.3 и новее (SDL3 вместо GLFW) лаунчер пока не поддерживает: в списках версий их не показываем. */
 internal fun mcTooNew(id: String): Boolean {
+    if (BuildConfig.LABS) return false   // MobiLabs: новые версии появляются в списке сами, их запуск проверяем здесь
     val m = Regex("^(\\d{2})\\.(\\d+)").find(id) ?: return false
     val major = m.groupValues[1].toInt(); val minor = m.groupValues[2].toInt()
     return major > 26 || (major == 26 && minor >= 3)
