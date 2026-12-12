@@ -74,7 +74,7 @@ internal fun MainActivity.openBuiltinExplorer(start: File) {
         val items = if (f.isFile) arrayOf(tr("Отправить / сохранить", "Share / save"), tr("Копировать путь", "Copy path")) else arrayOf(tr("Копировать путь", "Copy path"))
         AlertDialog.Builder(this).setTitle(f.name).setItems(items) { _, i ->
             if (f.isFile && i == 0) share(f) else {
-                (getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager).setPrimaryClip(android.content.ClipData.newPlainText("path", f.path))
+                (getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager).setPrimaryClip(android.content.ClipData.newPlainText("path", f.path))
                 Toast.makeText(this, tr("Путь скопирован", "Path copied"), Toast.LENGTH_SHORT).show()
             }
         }.show()
