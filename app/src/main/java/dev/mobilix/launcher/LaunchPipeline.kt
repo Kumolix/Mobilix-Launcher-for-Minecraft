@@ -464,6 +464,11 @@ private fun MainActivity.prepareRuntime(p: LaunchPlan) {
             if (f.exists()) { if (f.renameTo(File(d, "libopenal.so.unused"))) log("LWJGL: libopenal.so набора убран, используется встроенная") else f.delete() }
         }
     }
+    // 26.4 грузит spirv-cross как libspirv-cross.so, а в наборе LWJGL 3.4 она называется libspirv-cross-c-shared.so (только 26.3+)
+    if (BuildConfig.LABS && mcNewGen(p.baseVer) && lwjglPath != null) lwjglPath.split(":").forEach { d ->
+        val src = File(d, "libspirv-cross-c-shared.so"); val dst = File(d, "libspirv-cross.so")
+        if (src.exists() && !dst.exists()) try { src.copyTo(dst) } catch (_: Exception) {}
+    }
     val gl4es = File(applicationInfo.nativeLibraryDir, "libgl4es.so").takeIf { it.exists() }?.path
     if (oldGl && gl4es == null) log("ВНИМАНИЕ: gl4es нет в этой сборке, для старой версии используется MobileGlues (скорее всего не заработает).")
     // Рендерер: 0 авто, 1 MobileGlues, 2 MobileGlues + ANGLE, 3 gl4es. Для 1.17+ gl4es не подходит (нужен GL 3.2 core), для <1.13 нужен gl4es (слой LWJGL 2).

@@ -1358,14 +1358,9 @@ class MainActivity : Activity() {
         col = colS
         col.addView(Button(this).apply {
             text = tr("Открыть папку игры", "Open game folder"); isAllCaps = false; setTextColor(Th.chipText); background = sel(Th.chip)
-            setOnClickListener {
-                if (!BuildConfig.LABS) { openGameFolder(); return@setOnClickListener }
-                android.app.AlertDialog.Builder(this@MainActivity).setTitle(tr("Файлы игры", "Game files"))
-                    .setItems(arrayOf(tr("Открыть в проводнике (системном)", "Open in file manager (system)"), tr("Открыть во встроенном проводнике", "Open in built-in explorer"))) { _, i ->
-                        if (i == 0) openGameFolder() else openBuiltinExplorer(curGameDir().apply { mkdirs() })
-                    }.show()
-            }
+            setOnClickListener { if (BuildConfig.LABS && prefs.getInt("fileMgr", 0) == 1) openBuiltinExplorer(curGameDir().apply { mkdirs() }) else openGameFolder() }
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46)).apply { topMargin = dp(14) })
+        if (BuildConfig.LABS) col.addView(chipRow(listOf(tr("Системный проводник", "System file manager"), tr("Встроенный проводник", "Built-in explorer")), prefs.getInt("fileMgr", 0), 2) { i -> prefs.edit().putInt("fileMgr", i).apply() })
         col.addView(note((if (BuildConfig.LABS) tr("Системный проводник или встроенный (если системный не видит папку: краш-репорты, логи). Путь копируется в буфер.", "System file manager or the built-in one (if the system one cannot see the folder: crash reports, logs). The path is copied.") else tr("Откроется «Мои файлы» (Samsung) или стандартный проводник. Путь также скопирован в буфер.", "Opens My Files (Samsung) or the system file manager. The path is also copied."))))
         col.addView(Button(this).apply {
             text = tr("Импорт файлов из памяти телефона", "Import files from phone storage"); isAllCaps = false; setTextColor(Th.chipText); background = sel(Th.chip)
