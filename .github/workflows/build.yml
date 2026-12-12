@@ -41,7 +41,8 @@ jobs:
             "$CC" -shared -fPIC -O2 -o "$OUT/libnotag.so" native/notag.c &&
             "$CC" -shared -fPIC -O2 -DMOBILIX_OSMESA -Wl,-soname,libglfw.so -o "$OUT/libglfw.so" native/glfw.c -llog -landroid -lEGL -ldl &&
             curl -fsSL https://raw.githubusercontent.com/Kumolix/Mobilix-Launcher-for-Minecraft/runtime-libs/pojav-osmesa-arm64.so -o "$OUT/libOSMesa.so" &&
-            "$CC" -shared -fPIC -O2 -o "$OUT/libmobilix.so" native/mobilix.c -L"$OUT" -lglfw -llog -landroid -lEGL -lGLESv2 -ldl
+            "$CC" -shared -fPIC -O2 -o "$OUT/libmobilix.so" native/mobilix.c -L"$OUT" -lglfw -llog -landroid -lEGL -lGLESv2 -ldl &&
+            "$CC" -shared -fPIC -O2 -Wl,-soname,libSDL3.so -o "$OUT/libSDL3.so" native/sdl3.c -L"$OUT" -lglfw -llog -ldl -lm
           } > native-build.log 2>&1
           RC=$?
           if [ $RC -ne 0 ]; then
