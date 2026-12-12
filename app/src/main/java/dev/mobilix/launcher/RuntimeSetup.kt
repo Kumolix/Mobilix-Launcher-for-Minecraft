@@ -110,17 +110,21 @@ internal fun MainActivity.ensureLwjgl(version: String, preferRepo: String? = nul
         log("Версия LWJGL не определена, пропуск.")
         return null
     }
-    val dir = File(filesDir, "lwjgl")
+    // MobiLabs: нативы LWJGL 3.4.x (26.x) лежат в своей папке, набор 3.3.3 для 1.13–1.21 и Forge не затрагивается при смене версий
+    val newSet = BuildConfig.LABS && version.startsWith("3.4")
+    val dir = File(filesDir, if (newSet) "lwjgl-3.4" else "lwjgl")
     fun hasMain() = dir.exists() && dir.walkTopDown().any { it.isFile && it.name == "liblwjgl.so" }
     // нативные библиотеки должны точно совпадать с jar игры (3.2.2 для 1.17–1.18, 3.3.x для остальных)
     val stamp = File(dir, ".mobilix-lwjgl")
     val want = if (isArm64) version + (if (preferRepo != null) "@" + preferRepo.substringBefore("/") else "") else "pojav"
     val have = try { stamp.readText().trim() } catch (e: Exception) { "" }
-    if (hasMain() && have != want) {
+    val stale = hasMain() && have != want
+    if (stale) {
         log("LWJGL: установлена другая версия ('" + (have.ifEmpty { "?" }) + "'), нужна '$want', переустановка")
-        dir.deleteRecursively()
+        // MobiLabs: старый набор удаляется только после успешной загрузки нового (без сети он остаётся рабочим)
+        if (!BuildConfig.LABS) dir.deleteRecursively()
     }
-    if (!hasMain()) {
+    if (!hasMain() || stale) {
         log("Установка LWJGL $version для Android...")
         val archive = (if (isArm64) downloadLwjgl(version, preferRepo) else downloadPojavLwjgl()) ?: return null
         dir.deleteRecursively()
@@ -142,7 +146,7 @@ internal fun MainActivity.ensureLwjgl(version: String, preferRepo: String? = nul
     }
     // в готовых наборах нативов нет liblwjgl_tinyfd.so, а 26.2+ грузит её на старте (без неё «Loading library tinyfd»).
     // Берём из PojavLauncher (библиотека-обёртка: символы Java_org_lwjgl_util_tinyfd_TinyFileDialogs_*, от версии LWJGL не зависит)
-    if (isArm64 && dir.walkTopDown().none { it.isFile && it.name == "liblwjgl_tinyfd.so" }) {
+    if (isArm64 && (!BuildConfig.LABS || newSet) && dir.walkTopDown().none { it.isFile && it.name == "liblwjgl_tinyfd.so" }) {
         try {
             val target = File(dir.walkTopDown().first { it.isFile && it.name == "liblwjgl.so" }.parentFile!!, "liblwjgl_tinyfd.so")
             assets.open("natives/arm64-v8a/liblwjgl_tinyfd.so").use { i -> target.outputStream().use { o -> i.copyTo(o) } }
