@@ -1,6 +1,5 @@
 package dev.mobilix.launcher
 
-import android.app.AlertDialog
 import android.content.Intent
 import android.net.Uri
 import android.view.ViewGroup
@@ -17,8 +16,13 @@ internal fun MainActivity.openBuiltinExplorer(start: File) {
     val root = dataRoot().canonicalFile
     var cur = try { start.canonicalFile } catch (_: Exception) { root }
     if (!cur.path.startsWith(root.path)) cur = root
-    val lv = ListView(this)
-    val dlg = AlertDialog.Builder(this).setView(lv).setNegativeButton(tr("Закрыть", "Close"), null).create()
+    val lv = ListView(this).apply { divider = null }
+    val pathTv = TextView(this).apply { textSize = 12f; setTextColor(Th.dim); setPadding(0, 0, 0, dp(8)) }
+    val pane = android.widget.LinearLayout(this).apply {
+        orientation = android.widget.LinearLayout.VERTICAL
+        addView(pathTv)
+        addView(lv, android.widget.LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (resources.displayMetrics.heightPixels * 0.5f).toInt()))
+    }
     var entries: List<File?> = emptyList()   // null = «наверх»
 
     fun size(f: File): String {
@@ -43,23 +47,33 @@ internal fun MainActivity.openBuiltinExplorer(start: File) {
                 java.io.RandomAccessFile(f, "r").use { r -> r.seek(f.length() - limit); val b = ByteArray(limit.toInt()); r.readFully(b); "… (${tr("показан конец файла", "showing the end of the file")})\n" + String(b) }
             }
         } catch (e: Exception) { "?: $e" }
-        val tv = TextView(this).apply { text = txt; textSize = 11f; setTextIsSelectable(true); setPadding(dp(12), dp(8), dp(12), dp(8)); typeface = android.graphics.Typeface.MONOSPACE }
+        val tv = TextView(this).apply { text = txt; textSize = 11f; setTextColor(Th.text2); setTextIsSelectable(true); setPadding(dp(12), dp(8), dp(12), dp(8)); typeface = android.graphics.Typeface.MONOSPACE }
         val sv = android.widget.ScrollView(this).apply { addView(tv, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)) }
-        AlertDialog.Builder(this).setTitle(f.name).setView(sv)
+        MobDialog(this).setTitle(f.name).setView(sv)
             .setPositiveButton(tr("Отправить", "Share")) { _, _ -> share(f) }
             .setNegativeButton(tr("Закрыть", "Close"), null).show()
     }
     fun refresh() {
         val list = (cur.listFiles() ?: emptyArray()).sortedWith(compareBy<File>({ !it.isDirectory }, { it.name.lowercase() }))
         entries = (if (cur != root) listOf<File?>(null) else emptyList()) + list
-        dlg.setTitle(cur.path.removePrefix(root.parent ?: "").ifEmpty { "/" })
-        lv.adapter = ArrayAdapter(this, android.R.layout.simple_list_item_1, entries.map { f ->
+        pathTv.text = cur.path.removePrefix(root.parent ?: "").ifEmpty { "/" }
+        val rows = entries.map { f ->
             when {
                 f == null -> "⬆ .."
                 f.isDirectory -> "📁 " + f.name
                 else -> "📄 " + f.name + "  (" + size(f) + ", " + DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(f.lastModified())) + ")"
             }
-        })
+        }
+        lv.adapter = object : ArrayAdapter<String>(this, android.R.layout.simple_list_item_1, rows) {
+            override fun getView(position: Int, convertView: android.view.View?, parent: ViewGroup): android.view.View {
+                val e = entries[position]
+                return (convertView as? TextView ?: TextView(context)).apply {
+                    text = rows[position]; textSize = 14f; setPadding(dp(12), dp(11), dp(12), dp(11))
+                    setTextColor(if (e == null || e.isDirectory) Th.accent else Th.text)
+                    setBackgroundColor(if (position % 2 == 0) Th.chip else android.graphics.Color.TRANSPARENT)
+                }
+            }
+        }
     }
     lv.setOnItemClickListener { _, _, pos, _ ->
         val f = entries[pos]
@@ -72,7 +86,7 @@ internal fun MainActivity.openBuiltinExplorer(start: File) {
     lv.setOnItemLongClickListener { _, _, pos, _ ->
         val f = entries[pos] ?: return@setOnItemLongClickListener true
         val items = if (f.isFile) arrayOf(tr("Отправить / сохранить", "Share / save"), tr("Копировать путь", "Copy path")) else arrayOf(tr("Копировать путь", "Copy path"))
-        AlertDialog.Builder(this).setTitle(f.name).setItems(items) { _, i ->
+        MobDialog(this).setTitle(f.name).setItems(items) { _, i ->
             if (f.isFile && i == 0) share(f) else {
                 (getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager).setPrimaryClip(android.content.ClipData.newPlainText("path", f.path))
                 Toast.makeText(this, tr("Путь скопирован", "Path copied"), Toast.LENGTH_SHORT).show()
@@ -81,5 +95,5 @@ internal fun MainActivity.openBuiltinExplorer(start: File) {
         true
     }
     refresh()
-    dlg.show()
+    MobDialog(this).setTitle(tr("Файлы игры", "Game files")).setView(pane).setNegativeButton(tr("Закрыть", "Close"), null).show()
 }
