@@ -28,6 +28,9 @@ extern void glfwPollEvents(void);
 extern void glfwGetWindowSize(void*, int*, int*);
 extern void glfwGetFramebufferSize(void*, int*, int*);
 extern int glfwWindowShouldClose(void*);
+extern void* smc_ctx_create_shared(void);
+extern int smc_ctx_make_current(void*);
+extern void smc_ctx_destroy(void*);
 extern void glfwSetInputMode(void*, int, int);
 extern void glfwGetCursorPos(void*, double*, double*);
 extern void glfwSetCursorPos(void*, double, double);
@@ -274,8 +277,16 @@ EXPORT int SDL_GetPropertyType(uint32_t id, const char* n) { Prop* p = pfind(id,
 EXPORT bool SDL_ClearProperty(uint32_t id, const char* n) { Prop* p = pfind(id, n, false); if (p) { p->type = 0; memset(&p->v, 0, sizeof p->v); } return true; }
 
 // --- окна ---
+static Win* extra[8];
 static Win* mkwin(const char* title, int w, int h, uint64_t flags) {
-    if (W) { SDL_SetError("only one window"); return NULL; }
+    if (W) {
+        // второе окно (игра создаёт его для общего GL-контекста фоновых потоков): настоящая поверхность одна, поэтому окно «пустое»
+        for (int i = 0; i < 8; i++) if (!extra[i]) {
+            Win* x = calloc(1, sizeof *x); x->g = NULL; x->id = nextid++; x->title = strdup(title ? title : ""); x->flags = flags; extra[i] = x;
+            ELOG("дополнительное окно #%u (без поверхности)", x->id); return x;
+        }
+        SDL_SetError("too many windows"); return NULL;
+    }
     SDL_InitSubSystem(0);
     void* g = glfwCreateWindow(w, h, title ? title : "Minecraft", NULL, NULL);
     if (!g) { SDL_SetError("glfwCreateWindow failed"); ELOG("создание окна не удалось"); return NULL; }
@@ -297,9 +308,16 @@ EXPORT void* SDL_CreateWindowWithProperties(uint32_t p) {
     return mkwin(SDL_GetStringProperty(p, "SDL.window.create.title", "Minecraft"), (int) SDL_GetNumberProperty(p, "SDL.window.create.width", 854),
                  (int) SDL_GetNumberProperty(p, "SDL.window.create.height", 480), (uint64_t) SDL_GetNumberProperty(p, "SDL.window.create.flags", 0));
 }
-EXPORT void SDL_DestroyWindow(void* w) { if (w && w == W) { glfwDestroyWindow(W->g); free(W->title); free(W); W = NULL; } }
+EXPORT void SDL_DestroyWindow(void* w) {
+    for (int i = 0; i < 8; i++) if (w && extra[i] == w) { free(extra[i]->title); free(extra[i]); extra[i] = NULL; return; }
+    if (w && w == W) { glfwDestroyWindow(W->g); free(W->title); free(W); W = NULL; }
+}
 EXPORT uint32_t SDL_GetWindowID(void* w) { return w ? ((Win*) w)->id : 0; }
-EXPORT void* SDL_GetWindowFromID(uint32_t id) { return W && W->id == id ? W : NULL; }
+EXPORT void* SDL_GetWindowFromID(uint32_t id) {
+    if (W && W->id == id) return W;
+    for (int i = 0; i < 8; i++) if (extra[i] && extra[i]->id == id) return extra[i];
+    return NULL;
+}
 EXPORT void* SDL_GetWindows(int* n) { void** r = calloc(2, sizeof(void*)); if (W) r[0] = W; if (n) *n = W ? 1 : 0; return r; }
 EXPORT void* SDL_GetWindowFromEvent(const void* e) { (void) e; return W; }
 EXPORT uint64_t SDL_GetWindowFlags(void* w) {
@@ -375,14 +393,27 @@ EXPORT void* SDL_EGL_GetProcAddress(const char* n) { return glfwGetProcAddress(n
 EXPORT bool SDL_GL_SetAttribute(int a, int v) { if (a >= 0 && a < 64) glattr[a] = v; return true; }
 EXPORT bool SDL_GL_GetAttribute(int a, int* v) { if (v) *v = (a >= 0 && a < 64) ? glattr[a] : 0; return true; }
 EXPORT void SDL_GL_ResetAttributes(void) { memset(glattr, 0, sizeof glattr); }
-EXPORT void* SDL_GL_CreateContext(void* w) { (void) w; static int c; return &c; }   // контекст EGL уже создан вместе с окном
-EXPORT bool SDL_GL_MakeCurrent(void* w, void* c) { glfwMakeContextCurrent(c && w ? ((Win*) w)->g : NULL); return true; }
-EXPORT bool SDL_GL_DestroyContext(void* c) { (void) c; return true; }
-EXPORT bool SDL_GL_SwapWindow(void* w) { if (w) glfwSwapBuffers(((Win*) w)->g); return true; }
+typedef struct { int shared; void* h; } Ctx;
+static Ctx primary_ctx = { 0, NULL };
+static __thread Ctx* cur_ctx;
+EXPORT void* SDL_GL_CreateContext(void* w) {
+    if (w == W) return &primary_ctx;            // контекст EGL уже создан вместе с окном
+    Ctx* c = calloc(1, sizeof *c); c->shared = 1; c->h = smc_ctx_create_shared();
+    if (!c->h) { free(c); SDL_SetError("shared context failed"); return NULL; }
+    return c;
+}
+EXPORT bool SDL_GL_MakeCurrent(void* w, void* c) {
+    Ctx* x = (Ctx*) c;
+    if (!x || !w) { glfwMakeContextCurrent(NULL); cur_ctx = NULL; return true; }
+    if (x->shared) { if (!smc_ctx_make_current(x->h)) return false; cur_ctx = x; return true; }
+    glfwMakeContextCurrent(W ? W->g : NULL); cur_ctx = x; return true;
+}
+EXPORT bool SDL_GL_DestroyContext(void* c) { Ctx* x = (Ctx*) c; if (x && x->shared) { smc_ctx_destroy(x->h); free(x); } return true; }
+EXPORT bool SDL_GL_SwapWindow(void* w) { if (w && w == W) glfwSwapBuffers(W->g); return true; }
 EXPORT bool SDL_GL_SetSwapInterval(int i) { glfwSwapInterval(i); return true; }
 EXPORT bool SDL_GL_GetSwapInterval(int* i) { if (i) *i = 1; return true; }
-EXPORT void* SDL_GL_GetCurrentWindow(void) { return glfwGetCurrentContext() ? (void*) W : NULL; }
-EXPORT void* SDL_GL_GetCurrentContext(void) { static int c; return glfwGetCurrentContext() ? (void*) &c : NULL; }
+EXPORT void* SDL_GL_GetCurrentWindow(void) { return cur_ctx ? (void*) W : NULL; }
+EXPORT void* SDL_GL_GetCurrentContext(void) { return cur_ctx; }
 EXPORT bool SDL_GL_ExtensionSupported(const char* e) { (void) e; return false; }
 
 // --- события ---

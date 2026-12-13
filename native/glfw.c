@@ -595,3 +595,22 @@ EXPORT void glfwSetWindowOpacity(void* w, float o) { (void)w; (void)o; }
 EXPORT const char* glfwGetWindowTitle(void* w) { (void)w; return "Minecraft"; }
 
 EXPORT int smc_cursor_mode(void) { return G.cursor_mode; }
+
+// ---------- общий контекст (SDL3, игра 26.3+): второе «окно» с контекстом для фоновых потоков, без поверхности ----------
+// Только для libSDL3.so; на GLFW-путь (все версии до 26.3) не влияет.
+EXPORT void* smc_ctx_create_shared(void) {
+    if (OS_ON || !G.created || !G.dpy || G.ctx == EGL_NO_CONTEXT) return NULL;
+    const EGLint c32[] = { 0x3098, 3, 0x30FB, 2, EGL_NONE };
+    const EGLint c30[] = { 0x3098, 3, EGL_NONE };
+    EGLContext c = eglCreateContext(G.dpy, G.cfg, G.ctx, c32);
+    if (c == EGL_NO_CONTEXT) c = eglCreateContext(G.dpy, G.cfg, G.ctx, c30);
+    ELOG("общий контекст: %s (0x%x)", c == EGL_NO_CONTEXT ? "НЕ создан" : "создан", c == EGL_NO_CONTEXT ? eglGetError() : 0);
+    return c == EGL_NO_CONTEXT ? NULL : (void*) c;
+}
+EXPORT int smc_ctx_make_current(void* c) {
+    if (OS_ON || !G.dpy || !c) return 0;
+    int ok = eglMakeCurrent(G.dpy, EGL_NO_SURFACE, EGL_NO_SURFACE, (EGLContext) c);
+    if (!ok) ELOG("общий контекст: eglMakeCurrent не удался (0x%x)", eglGetError());
+    return ok;
+}
+EXPORT void smc_ctx_destroy(void* c) { if (!OS_ON && G.dpy && c) eglDestroyContext(G.dpy, (EGLContext) c); }
