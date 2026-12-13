@@ -13,6 +13,7 @@
 #include <string.h>
 #include <pthread.h>
 #include <unistd.h>
+#include <fcntl.h>
 
 #define TAG "Mobilix"
 #define LOG(...) __android_log_print(ANDROID_LOG_INFO, TAG, __VA_ARGS__)
@@ -199,6 +200,28 @@ JNIEXPORT void JNICALL Java_dev_mobilix_launcher_Native_redirectOutput(JNIEnv* e
     dup2(fds[1], 2);
     pthread_t t;
     pthread_create(&t, NULL, pump, NULL);
+}
+
+// Чтение конца лога без libcore: у процесса игры при exit() уничтожаются статики libjavacore, и чтение через RandomAccessFile падало
+JNIEXPORT jbyteArray JNICALL Java_dev_mobilix_launcher_Native_tailBytes(JNIEnv* env, jclass cls, jstring path, jint max) {
+    const char* p = (*env)->GetStringUTFChars(env, path, NULL);
+    int fd = open(p, O_RDONLY);
+    (*env)->ReleaseStringUTFChars(env, path, p);
+    if (fd < 0) return NULL;
+    off_t len = lseek(fd, 0, SEEK_END);
+    off_t start = len > max ? len - max : 0;
+    jint n = (jint) (len - start);
+    jbyteArray r = NULL;
+    char* buf = n > 0 ? malloc((size_t) n) : NULL;
+    if (buf) {
+        ssize_t got = pread(fd, buf, (size_t) n, start);
+        if (got < 0) got = 0;
+        r = (*env)->NewByteArray(env, (jsize) got);
+        if (r) (*env)->SetByteArrayRegion(env, r, 0, (jsize) got, (const jbyte*) buf);
+        free(buf);
+    } else if (n == 0) r = (*env)->NewByteArray(env, 0);
+    close(fd);
+    return r;
 }
 
 extern void smc_surface_lost(void);

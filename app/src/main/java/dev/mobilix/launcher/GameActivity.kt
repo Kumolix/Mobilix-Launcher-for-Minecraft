@@ -31,6 +31,7 @@ object Native {
     }
 
     @JvmStatic external fun setFpsCap(fps: Int)
+    @JvmStatic external fun tailBytes(path: String, max: Int): ByteArray?
     @JvmStatic external fun setSurface(surface: Surface, w: Int, h: Int)
     @JvmStatic external fun pushEvent(type: Int, a: Double, b: Double, c: Int)
     @JvmStatic external fun setGlLib(path: String)
@@ -316,15 +317,11 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
     /** MobiLabs: чтение лога в фоне, на экран — только если лог виден; реже, когда он скрыт. */
     private fun tailLabs(self: Runnable) {
         val f = gameLog
-        if (f != null && f.exists() && tailBusy.compareAndSet(false, true)) {
+        if (f != null && tailBusy.compareAndSet(false, true)) {
             tailBg.execute {
                 try {
-                    val text = RandomAccessFile(f, "r").use { raf ->
-                        val len = raf.length(); val start = maxOf(0L, len - 7000)
-                        raf.seek(start)
-                        val buf = ByteArray((len - start).toInt()); raf.readFully(buf)
-                        String(buf, Charsets.UTF_8)
-                    }
+                    // без libcore (File/RandomAccessFile): при завершении процесса игры его статики уже уничтожены и это валило процесс
+                    val text = String(Native.tailBytes(f.path, 7000) ?: return@execute, Charsets.UTF_8)
                     val p = Regex("Started serving on (\\d+)").findAll(text).lastOrNull()?.groupValues?.get(1)?.toIntOrNull()
                     runOnUiThread {
                         if (logView.isShown) logView.text = text.lines().takeLast(45).joinToString("\n")

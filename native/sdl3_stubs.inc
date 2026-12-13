@@ -279,6 +279,7 @@ EXPORT uintptr_t SDL_GetGamepadConnectionState(void) { return 0; }
 EXPORT uintptr_t SDL_GetGamepadFirmwareVersion(void) { return 0; }
 EXPORT void* SDL_GetGamepadFromID(void) { return 0; }
 EXPORT void* SDL_GetGamepadFromPlayerIndex(void) { return 0; }
+EXPORT uintptr_t SDL_GetGamepadGUIDForID(void) { return 0; }
 EXPORT uintptr_t SDL_GetGamepadID(void) { return 0; }
 EXPORT void* SDL_GetGamepadJoystick(void) { return 0; }
 EXPORT void* SDL_GetGamepadMapping(void) { return 0; }
@@ -329,6 +330,8 @@ EXPORT uintptr_t SDL_GetJoystickConnectionState(void) { return 0; }
 EXPORT uintptr_t SDL_GetJoystickFirmwareVersion(void) { return 0; }
 EXPORT void* SDL_GetJoystickFromID(void) { return 0; }
 EXPORT void* SDL_GetJoystickFromPlayerIndex(void) { return 0; }
+EXPORT uintptr_t SDL_GetJoystickGUID(void) { return 0; }
+EXPORT uintptr_t SDL_GetJoystickGUIDForID(void) { return 0; }
 EXPORT void SDL_GetJoystickGUIDInfo(void) {  }
 EXPORT uintptr_t SDL_GetJoystickHat(void) { return 0; }
 EXPORT uintptr_t SDL_GetJoystickID(void) { return 0; }
@@ -447,6 +450,7 @@ EXPORT bool SDL_GetSurfaceBlendMode(void) { return false; }
 EXPORT bool SDL_GetSurfaceClipRect(void) { return false; }
 EXPORT bool SDL_GetSurfaceColorKey(void) { return false; }
 EXPORT bool SDL_GetSurfaceColorMod(void) { return false; }
+EXPORT uintptr_t SDL_GetSurfaceColorspace(void) { return 0; }
 EXPORT void* SDL_GetSurfaceImages(void) { return 0; }
 EXPORT void* SDL_GetSurfacePalette(void) { return 0; }
 EXPORT uintptr_t SDL_GetSurfaceProperties(void) { return 0; }
@@ -845,6 +849,7 @@ EXPORT bool SDL_StopHapticEffects(void) { return true; }
 EXPORT bool SDL_StopHapticRumble(void) { return true; }
 EXPORT bool SDL_StorageReady(void) { return false; }
 EXPORT bool SDL_StretchSurface(void) { return false; }
+EXPORT uintptr_t SDL_StringToGUID(void) { return 0; }
 EXPORT bool SDL_SubmitGPUCommandBuffer(void) { return false; }
 EXPORT void* SDL_SubmitGPUCommandBufferAndAcquireFence(void) { return 0; }
 EXPORT bool SDL_SurfaceHasAlternateImages(void) { return false; }

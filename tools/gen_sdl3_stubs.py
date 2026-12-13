@@ -25,9 +25,6 @@ for name in sorted(funcs):
     elif ret == 'bool': body, rt = ('return true;' if name.startswith(TRUE_PREFIX) else 'return false;'), 'bool'
     elif ret == 'float': body, rt = 'return 0.0f;', 'float'
     elif ret == 'double': body, rt = 'return 0.0;', 'double'
-    elif re.fullmatch(r'(const\s+)?[A-Za-z_]\w*', ret) and ret.startswith(('SDL_FPoint', 'SDL_FRect', 'SDL_Rect', 'SDL_Point', 'SDL_Color', 'SDL_FColor', 'SDL_GUID', 'SDL_DateTime')):
-        # структуры по значению: нулевой результат через compound literal не нужен, такие функции нам не требуются
-        continue
     else: body, rt = 'return 0;', 'uintptr_t'
     lines.append('EXPORT %s %s(void) { %s }' % (rt, name, body))
     n += 1
