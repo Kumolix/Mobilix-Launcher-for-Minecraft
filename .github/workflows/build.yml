@@ -255,6 +255,9 @@ jobs:
           RE="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"; NM="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm"
           echo "::notice title=OSMesa deps::$("$RE" -d "$OUT/libOSMesa.so" | grep -E 'NEEDED|SONAME' | tr '\n' '|')"
           echo "::notice title=OSMesa symbols::$("$NM" -D --defined-only "$OUT/libOSMesa.so" | grep -E 'OSMesa|glXGetProcAddress' | awk '{print $3}' | tr '\n' ' ')"
+          # libshaderc.so / libspirv-cross из набора LWJGL 3.4 (26.3+) требуют libc++_shared.so; только в MobiLabs (основной APK уже собран)
+          CXXS="$NDK/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so"
+          mkdir -p app/src/main/assets/natives/arm64-v8a && cp "$CXXS" app/src/main/assets/natives/arm64-v8a/libc++_shared.so && ls -la app/src/main/assets/natives/arm64-v8a
           gradle assembleRelease -Plabs=true --no-daemon
           mkdir -p labs-out
           cp app/build/outputs/apk/release/app-release.apk "labs-out/MobiLabs-v-$(cat VERSION).apk"

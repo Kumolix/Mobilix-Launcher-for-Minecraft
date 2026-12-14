@@ -153,6 +153,15 @@ internal fun MainActivity.ensureLwjgl(version: String, preferRepo: String? = nul
             log("LWJGL: добавлена liblwjgl_tinyfd.so (из PojavLauncher)")
         } catch (e: Exception) { log("LWJGL: не удалось добавить liblwjgl_tinyfd.so ($e)") }
     }
+    // набор Anmican (26.3+) не содержит libc++_shared.so, а libshaderc/libspirv-cross её требуют; лаунчер кладёт её рядом
+    // (путь папки попадает в LD_LIBRARY_PATH процесса игры, см. MOBILIX_LWJGL_DIRS)
+    if (isArm64 && newSet && dir.walkTopDown().none { it.isFile && it.name == "libc++_shared.so" }) {
+        try {
+            val target = File(dir.walkTopDown().first { it.isFile && it.name == "liblwjgl.so" }.parentFile!!, "libc++_shared.so")
+            assets.open("natives/arm64-v8a/libc++_shared.so").use { i -> target.outputStream().use { o -> i.copyTo(o) } }
+            log("LWJGL: добавлена libc++_shared.so")
+        } catch (e: Exception) { log("LWJGL: не удалось добавить libc++_shared.so ($e)") }
+    }
     val libs = dir.walkTopDown().filter { it.isFile && it.name.endsWith(".so") }.toList()
     libs.forEach { it.setReadable(true, false); it.setExecutable(true, false) }
     log("LWJGL: библиотек ${libs.size}: " + libs.joinToString(", ") { it.name })
