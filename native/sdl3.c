@@ -82,6 +82,8 @@ static void push(const Event* e) {
 // --- окно ---
 typedef struct { void* g; uint32_t id; char* title; uint64_t flags; } Win;
 static Win* W;                       // окно одно: Android-поверхность тоже одна
+static Win* GW;                      // окно, которое игра считает основным (последнее не скрытое); события идут с его id
+static inline uint32_t evwin(void) { return GW ? GW->id : (W ? W->id : 0); }
 static uint32_t nextid = 1;
 static bool inited; static char err[256];
 static int rel_mode, cur_hidden, cur_mode_applied = 0x34001;
@@ -140,7 +142,7 @@ static void cb_key(void* w, int k, int sn, int act, int mods) {
     int sc = sc_of(k);
     if (!sc) return;
     Event e; memset(&e, 0, sizeof e);
-    e.key.type = act ? EV_KEY_DOWN : EV_KEY_UP; e.key.ts = ticks_ns(); e.key.win = W ? W->id : 0;
+    e.key.type = act ? EV_KEY_DOWN : EV_KEY_UP; e.key.ts = ticks_ns(); e.key.win = evwin();
     e.key.scancode = (uint32_t) sc; e.key.key = key_of(sc, k); cur_mod = mods_of(mods); e.key.mod = cur_mod;
     e.key.raw = (uint16_t) k; e.key.down = act != 0; e.key.repeat = act == 2;
     if (sc < 512) keyst[sc] = act != 0;
@@ -154,7 +156,7 @@ static void cb_char(void* w, unsigned cp) {
     else if (cp < 0x10000) { b[0] = (char) (0xE0 | (cp >> 12)); b[1] = (char) (0x80 | ((cp >> 6) & 63)); b[2] = (char) (0x80 | (cp & 63)); b[3] = 0; }
     else { b[0] = (char) (0xF0 | (cp >> 18)); b[1] = (char) (0x80 | ((cp >> 12) & 63)); b[2] = (char) (0x80 | ((cp >> 6) & 63)); b[3] = (char) (0x80 | (cp & 63)); b[4] = 0; }
     Event e; memset(&e, 0, sizeof e);
-    e.text.type = EV_TEXT; e.text.ts = ticks_ns(); e.text.win = W ? W->id : 0; e.text.text = b;
+    e.text.type = EV_TEXT; e.text.ts = ticks_ns(); e.text.win = evwin(); e.text.text = b;
     push(&e);
 }
 static void cb_btn(void* w, int b, int act, int mods) {
@@ -162,14 +164,14 @@ static void cb_btn(void* w, int b, int act, int mods) {
     int sb = b == 0 ? 1 : b == 1 ? 3 : b == 2 ? 2 : b + 1;
     if (act) btn_state |= 1u << (sb - 1); else btn_state &= ~(1u << (sb - 1));
     Event e; memset(&e, 0, sizeof e);
-    e.button.type = act ? EV_BTN_DOWN : EV_BTN_UP; e.button.ts = ticks_ns(); e.button.win = W ? W->id : 0;
+    e.button.type = act ? EV_BTN_DOWN : EV_BTN_UP; e.button.ts = ticks_ns(); e.button.win = evwin();
     e.button.button = (uint8_t) sb; e.button.down = act != 0; e.button.clicks = 1; e.button.x = mx; e.button.y = my;
     push(&e);
 }
 static void cb_pos(void* w, double x, double y) {
     (void) w;
     Event e; memset(&e, 0, sizeof e);
-    e.motion.type = EV_MOTION; e.motion.ts = ticks_ns(); e.motion.win = W ? W->id : 0; e.motion.state = btn_state;
+    e.motion.type = EV_MOTION; e.motion.ts = ticks_ns(); e.motion.win = evwin(); e.motion.state = btn_state;
     e.motion.x = (float) x; e.motion.y = (float) y; e.motion.xrel = (float) x - mx; e.motion.yrel = (float) y - my;
     mx = (float) x; my = (float) y;
     push(&e);
@@ -177,13 +179,13 @@ static void cb_pos(void* w, double x, double y) {
 static void cb_scroll(void* w, double x, double y) {
     (void) w;
     Event e; memset(&e, 0, sizeof e);
-    e.wheel.type = EV_WHEEL; e.wheel.ts = ticks_ns(); e.wheel.win = W ? W->id : 0; e.wheel.x = (float) x; e.wheel.y = (float) y;
+    e.wheel.type = EV_WHEEL; e.wheel.ts = ticks_ns(); e.wheel.win = evwin(); e.wheel.x = (float) x; e.wheel.y = (float) y;
     e.wheel.mx = mx; e.wheel.my = my; e.wheel.ix = (int32_t) x; e.wheel.iy = (int32_t) y;
     push(&e);
 }
 static void win_ev(uint32_t type, int a, int b) {
     Event e; memset(&e, 0, sizeof e);
-    e.window.type = type; e.window.ts = ticks_ns(); e.window.win = W ? W->id : 0; e.window.d1 = a; e.window.d2 = b;
+    e.window.type = type; e.window.ts = ticks_ns(); e.window.win = evwin(); e.window.d1 = a; e.window.d2 = b;
     push(&e);
 }
 static void cb_size(void* w, int a, int b) { (void) w; win_ev(EV_WIN_RESIZED, a, b); win_ev(EV_WIN_PIXEL, a, b); }
@@ -284,6 +286,7 @@ static Win* mkwin(const char* title, int w, int h, uint64_t flags) {
         // второе окно (игра создаёт его для общего GL-контекста фоновых потоков): настоящая поверхность одна, поэтому окно «пустое»
         for (int i = 0; i < 8; i++) if (!extra[i]) {
             Win* x = calloc(1, sizeof *x); x->g = NULL; x->id = nextid++; x->title = strdup(title ? title : ""); x->flags = flags; extra[i] = x;
+            if (!(flags & 0x8)) GW = x;
             ELOG("дополнительное окно #%u (без поверхности)", x->id); return x;
         }
         SDL_SetError("too many windows"); return NULL;
@@ -293,7 +296,7 @@ static Win* mkwin(const char* title, int w, int h, uint64_t flags) {
     if (!g) { SDL_SetError("glfwCreateWindow failed"); ELOG("создание окна не удалось"); return NULL; }
     Win* x = calloc(1, sizeof *x);
     x->g = g; x->id = nextid++; x->title = strdup(title ? title : ""); x->flags = flags;
-    W = x;
+    W = x; if (!(flags & 0x8)) GW = x;
     glfwSetKeyCallback(g, cb_key); glfwSetCharCallback(g, cb_char); glfwSetMouseButtonCallback(g, cb_btn);
     glfwSetCursorPosCallback(g, cb_pos); glfwSetScrollCallback(g, cb_scroll);
     glfwSetWindowSizeCallback(g, cb_size); glfwSetFramebufferSizeCallback(g, cb_size);
@@ -310,6 +313,7 @@ EXPORT void* SDL_CreateWindowWithProperties(uint32_t p) {
                  (int) SDL_GetNumberProperty(p, "SDL.window.create.height", 480), (uint64_t) SDL_GetNumberProperty(p, "SDL.window.create.flags", 0));
 }
 EXPORT void SDL_DestroyWindow(void* w) {
+    if (w && w == GW) GW = NULL;
     for (int i = 0; i < 8; i++) if (w && extra[i] == w) { free(extra[i]->title); free(extra[i]); extra[i] = NULL; return; }
     if (w && w == W) { glfwDestroyWindow(W->g); free(W->title); free(W); W = NULL; }
 }
@@ -319,8 +323,10 @@ EXPORT void* SDL_GetWindowFromID(uint32_t id) {
     for (int i = 0; i < 8; i++) if (extra[i] && extra[i]->id == id) return extra[i];
     return NULL;
 }
-EXPORT void* SDL_GetWindows(int* n) { void** r = calloc(2, sizeof(void*)); if (W) r[0] = W; if (n) *n = W ? 1 : 0; return r; }
-EXPORT void* SDL_GetWindowFromEvent(const void* e) { (void) e; return W; }
+EXPORT void* SDL_GetWindows(int* n) { void** r = calloc(2, sizeof(void*)); Win* g = GW ? GW : W; if (g) r[0] = g; if (n) *n = g ? 1 : 0; return r; }
+EXPORT void* SDL_GetWindowFromEvent(const void* e) { (void) e; return GW ? GW : W; }
+EXPORT void* SDL_GetKeyboardFocus(void) { return GW ? GW : W; }
+EXPORT void* SDL_GetMouseFocus(void) { return GW ? GW : W; }
 EXPORT uint64_t SDL_GetWindowFlags(void* w) {
     (void) w; uint64_t f = 0x2 /*OPENGL*/ | 0x20 /*RESIZABLE*/ | 0x200 /*INPUT_FOCUS*/ | 0x400 /*MOUSE_FOCUS*/;
     if (rel_mode) f |= 0x8000 | 0x100; return f;

@@ -353,7 +353,6 @@ EXPORT uintptr_t SDL_GetJoystickTypeForID(void) { return 0; }
 EXPORT uintptr_t SDL_GetJoystickVendor(void) { return 0; }
 EXPORT uintptr_t SDL_GetJoystickVendorForID(void) { return 0; }
 EXPORT uintptr_t SDL_GetKeyFromName(void) { return 0; }
-EXPORT void* SDL_GetKeyboardFocus(void) { return 0; }
 EXPORT void* SDL_GetKeyboardNameForID(void) { return 0; }
 EXPORT void* SDL_GetKeyboards(void) { return 0; }
 EXPORT void SDL_GetLogOutputFunction(void) {  }
@@ -363,7 +362,6 @@ EXPORT uintptr_t SDL_GetMaxHapticEffects(void) { return 0; }
 EXPORT uintptr_t SDL_GetMaxHapticEffectsPlaying(void) { return 0; }
 EXPORT void SDL_GetMemoryFunctions(void) {  }
 EXPORT void* SDL_GetMice(void) { return 0; }
-EXPORT void* SDL_GetMouseFocus(void) { return 0; }
 EXPORT void* SDL_GetMouseNameForID(void) { return 0; }
 EXPORT uintptr_t SDL_GetNaturalDisplayOrientation(void) { return 0; }
 EXPORT uintptr_t SDL_GetNumAllocations(void) { return 0; }

@@ -455,7 +455,10 @@ private fun MainActivity.prepareRuntime(p: LaunchPlan) {
     val nativesVer = if (lwjglVer.startsWith("3.4")) "3.4.3" else lwjglVer
     if (nativesVer != lwjglVer) log("LWJGL: для игры $lwjglVer берём нативные библиотеки $nativesVer")
     // 26.1/26.2 (LWJGL 3.4.x): сначала набор из yuyi2439/AndroidLWJGL, при отсутствии нужной версии — остальные источники как раньше
-    val lwjglPath = ensureLwjgl(nativesVer, if (lwjglVer.startsWith("3.4")) "yuyi2439/AndroidLWJGL" else null, mcNewGen(p.baseVer))
+    // 26.3+ (MobiLabs): в наборе yuyi2439 libshaderc без spv* (26.4: «A required function is missing: spvSoftwareVersionString»);
+    // у Anmican/AndroidLWJGL-build сборка проверяет экспорт этих функций. Остальные версии берут набор как раньше
+    val lwjglRepo = if (!lwjglVer.startsWith("3.4")) null else if (BuildConfig.LABS && mcNewGen(p.baseVer)) "Anmican/AndroidLWJGL-build" else "yuyi2439/AndroidLWJGL"
+    val lwjglPath = ensureLwjgl(nativesVer, lwjglRepo, mcNewGen(p.baseVer))
     // В наборе 3.4.x свой libopenal.so зависит от libc++_shared.so, которой нет в системе. В APK есть собственный libopenal.so
     // (c++_static), поэтому лишний убираем: игра подхватит библиотеку из папки приложения
     if (lwjglPath != null && File(applicationInfo.nativeLibraryDir, "libopenal.so").exists()) {
