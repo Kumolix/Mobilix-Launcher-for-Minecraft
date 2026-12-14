@@ -133,13 +133,29 @@ static struct {
 } OS;
 static void (*os_finish)(void);
 static int os_locked = 0;
+static int os_probe_on = 0;
+EXPORT void smc_set_probe(int on) { os_probe_on = on; }   // включает только SDL3-шим (26.3+)
+static void* os_bits; static int os_w, os_h, os_stride;
+// диагностика чёрного экрана: сколько из 256 выбранных пикселей кадра не чёрные
+static void os_probe_frame(void) {
+    static int n = 0; n++;
+    if (!os_probe_on) return;
+    if (!(n <= 5 || n % 600 == 0) || !os_bits || os_w < 16 || os_h < 16) return;
+    int lit = 0; unsigned c = 0;
+    for (int j = 0; j < 16; j++) for (int i = 0; i < 16; i++) {
+        unsigned char* px = (unsigned char*) os_bits + (size_t) ((j * os_h) / 16) * os_stride * 4 + (size_t) ((i * os_w) / 16) * 4;
+        if (px[0] | px[1] | px[2]) lit++;
+        if (i == 8 && j == 8) c = px[0] << 16 | px[1] << 8 | px[2];
+    }
+    ELOG("Zink: кадр %d, непустых пикселей %d/256, центр #%06x", n, lit, c);
+}
 // блокируем следующий буфер окна и привязываем к нему контекст
 static void os_guard(int on);
 static int os_lock_make(void) {
     ANativeWindow_Buffer b;
     if (!G.win || !OS.ctx) return 0;
     if (ANativeWindow_lock(G.win, &b, NULL) != 0) return 0;
-    os_locked = 1;
+    os_locked = 1; os_bits = b.bits; os_w = b.width; os_h = b.height; os_stride = b.stride;
     static int first = 1;
     if (first) os_guard(1);
     // OSMesaPixelStore работает с ТЕКУЩИМ контекстом потока: без него падает (null deref), поэтому сперва привязываем
@@ -384,6 +400,7 @@ EXPORT void glfwSwapBuffers(void* w) {
     if (OS.on) {
         // кадр готов: дожидаемся OSMesa, публикуем буфер окна и сразу блокируем следующий
         if (os_finish) os_finish();
+        os_probe_frame();
         os_unlock();
         G.surf_dirty = 0;
         swapped = os_lock_make();
