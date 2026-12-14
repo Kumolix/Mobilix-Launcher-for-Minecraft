@@ -479,7 +479,10 @@ private fun MainActivity.prepareRuntime(p: LaunchPlan) {
     if (oldGl && (rendPref == 1 || rendPref == 2)) log("Версии до 1.17 работают только через gl4es, выбор рендерера игнорируется.")
     // Zink (только MobiLabs): Mesa OSMesa + Vulkan-драйвер телефона, рисует в буфер окна; пока для 1.17+ (OpenGL core)
     val turnip = turnipOk && rendPref == 5 && !oldGl
-    val zink = zinkOk && (rendPref == 4 || turnip) && !oldGl
+    // 26.3+: MobileGlues не переваривает GLSL новой графики (шейдеры не компилируются), поэтому в Labs принудительно Zink
+    val forceZink = BuildConfig.LABS && mcNewGen(p.baseVer) && zinkOk && !oldGl && rendPref != 4 && !turnip
+    val zink = zinkOk && (rendPref == 4 || turnip || forceZink) && !oldGl
+    if (forceZink) log("26.3+: рендерер MobileGlues не поддерживается, используется Zink")
     if (zinkOk && rendPref == 4 && oldGl) log("Zink пока только для 1.17+, для этой версии используется gl4es.")
     val osmesaLib = File(applicationInfo.nativeLibraryDir, "libOSMesa.so")
     if (zink && !osmesaLib.exists()) throw RuntimeException("В этой сборке нет libOSMesa.so")
