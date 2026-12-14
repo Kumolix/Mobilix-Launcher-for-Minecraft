@@ -420,10 +420,11 @@ EXPORT bool SDL_GL_MakeCurrent(void* w, void* c) {
 EXPORT bool SDL_GL_DestroyContext(void* c) { Ctx* x = (Ctx*) c; if (x && x->shared) { smc_ctx_destroy(x->h); free(x); } return true; }
 static int swap_logged;
 EXPORT bool SDL_GL_SwapWindow(void* w) {
-    // игровое окно может оказаться «дополнительным» (без поверхности): рисуем его на единственную поверхность;
-    // скрытые окна (SDL_WINDOW_HIDDEN) служат только для проб и ничего не показывают
-    bool show = w && W && (w == W || !(((Win*) w)->flags & 0x8));
-    if (swap_logged < 6) { swap_logged++; ELOG("SDL_GL_SwapWindow(окно #%u, основное=%d, флаги=0x%llx) -> %s", w ? ((Win*) w)->id : 0, w == W, w ? (unsigned long long) ((Win*) w)->flags : 0ULL, show ? "swap" : "пропуск"); }
+    // игровое окно может оказаться «дополнительным» (без поверхности; в 26.4 ещё и скрытым при создании): рисуем его на единственную
+    // поверхность. Пробные окна не рисуют, поэтому окно, которое делает swap, и есть игровое: его id нужен событиям ввода
+    bool show = w && W;
+    if (show && w != GW) { GW = (Win*) w; ELOG("игровое окно: #%u", GW->id); }
+    if (swap_logged < 4) { swap_logged++; ELOG("SDL_GL_SwapWindow(окно #%u, основное=%d, флаги=0x%llx)", w ? ((Win*) w)->id : 0, w == W, w ? (unsigned long long) ((Win*) w)->flags : 0ULL); }
     if (show) glfwSwapBuffers(W->g);
     return true;
 }
