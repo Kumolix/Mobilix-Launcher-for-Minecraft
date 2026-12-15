@@ -2897,7 +2897,7 @@ class MainActivity : Activity() {
                 val cxOk = corelixSupported()
                 runOnUiThread { vanilla.addAll(van); corelix.addAll(van.filter { it in cxOk }); loaded = true; render() }
                 // кеш Corelix: если релиз ещё не скачан, подтягиваем его заранее (и заодно список поддерживаемых версий)
-                if (!corelixCached()) Thread { ensureCorelix(); val now = corelixSupported(); if (now != cxOk) runOnUiThread { corelix.clear(); corelix.addAll(vanilla.filter { it in now }); render() } }.start()
+                Thread { ensureCorelix(); val now = corelixSupported(); if (now != cxOk) runOnUiThread { corelix.clear(); corelix.addAll(vanilla.filter { it in now }); render() } }.start()
             } catch (e: Throwable) {
                 log("Список версий: $e")
                 runOnUiThread { loaded = true; render() }
@@ -3100,8 +3100,12 @@ class MainActivity : Activity() {
                         z.putNextEntry(java.util.zip.ZipEntry("assets/minecraft/textures/entity/$n.png"))
                         z.write(png); z.closeEntry()
                     }
-                    for (n in listOf("alex", "ari", "efe", "kai", "makena", "noor", "steve", "sunny", "zuri"))
+                    // 1.21+: подменяем только стандартный скин, который игра выбирает для UUID самого игрока; у остальных свои
+                    val names = listOf("alex", "ari", "efe", "kai", "makena", "noor", "steve", "sunny", "zuri")
+                    val own = if (minor >= 21) try { Math.floorMod(UUID.fromString(authUuid().let { u -> if (u.contains('-')) u else u.replaceFirst(Regex("(.{8})(.{4})(.{4})(.{4})(.{12})"), "$1-$2-$3-$4-$5") }).hashCode(), 18) } catch (_: Exception) { -1 } else -1
+                    for (n in names)
                         for (d in listOf("wide", "slim")) {
+                            if (own >= 0 && !(names[own % 9] == n && (if (own < 9) "slim" else "wide") == d)) continue
                             z.putNextEntry(java.util.zip.ZipEntry("assets/minecraft/textures/entity/player/$d/$n.png"))
                             z.write(png); z.closeEntry()
                         }

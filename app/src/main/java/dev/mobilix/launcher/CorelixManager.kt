@@ -89,6 +89,16 @@ internal fun MainActivity.ensureCorelix(): CorelixBundle? {
         Regex("(?im)^\\s*(?:mc|minecraft)\\s*[:=]\\s*(.+)$").find(rel.optString("body"))?.let { m ->
             prefs.edit().putString("corelixMc", m.groupValues[1].split(',', ' ', ';').map { it.trim() }.filter { it.isNotEmpty() }.joinToString(",")).apply()
         }
+        // версии Minecraft из имён ассетов релиза: corelix-installer-v0.6.0-mc1.20.1.jar
+        run {
+            val fromAssets = rel.optJSONArray("assets")?.let { arr ->
+                (0 until arr.length()).mapNotNull { Regex("-mc([0-9][0-9A-Za-z._]{0,15}?)\\.jar$").find(arr.getJSONObject(it).optString("name"))?.groupValues?.get(1) }
+            } ?: emptyList()
+            if (fromAssets.isNotEmpty()) {
+                val old = (prefs.getString("corelixMc", "") ?: "").split(',').filter { it.isNotBlank() }
+                prefs.edit().putString("corelixMc", (old + fromAssets).distinct().joinToString(",")).apply()
+            }
+        }
         if (!tag.matches(Regex("[A-Za-z0-9._-]{1,40}"))) throw java.io.IOException("bad tag")
         if (cached != null && cached.tag == tag) return cached
         val assets = rel.getJSONArray("assets")
