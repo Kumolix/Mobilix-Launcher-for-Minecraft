@@ -614,7 +614,7 @@ private fun MainActivity.buildLaunchArgs(p: LaunchPlan) {
 private fun MainActivity.prepareCorelix(p: LaunchPlan) {
     p.corelix = null
     if (!p.profile.startsWith("corelix-")) return
-    if (p.baseVer !in corelixSupported() || p.legacy || p.oldGl || p.oldForge || p.preAwt) {
+    if (p.legacy || p.oldGl || p.oldForge || p.preAwt) {
         log(tr("Corelix: версия ${p.baseVer} не поддерживается, запускаю ванильную игру.", "Corelix: version ${p.baseVer} is not supported, launching vanilla."))
         return
     }
@@ -625,7 +625,7 @@ private fun MainActivity.prepareCorelix(p: LaunchPlan) {
         log(tr("Corelix: не скачались маппинги ($lastDownloadError), запускаю ванильную игру.", "Corelix: mappings download failed ($lastDownloadError), launching vanilla."))
         return
     }
-    val bundle = ensureCorelix() ?: return
+    val bundle = ensureCorelix(p.baseVer) ?: return
     p.classpath.add(bundle.loader.path)
     p.corelix = bundle
     p.corelixMappings = mappings

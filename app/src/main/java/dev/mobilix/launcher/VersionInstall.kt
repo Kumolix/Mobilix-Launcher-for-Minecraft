@@ -144,7 +144,7 @@ internal fun MainActivity.installProfile(kind: String, mc: String, done: () -> U
                         .put("arguments", JSONObject().put("jvm", JSONArray()).put("game", JSONArray()))
                     val f = File(root, "versions/$id/$id.json"); f.parentFile?.mkdirs(); f.writeText(prof.toString())
                     prepareAndRun(id, false)
-                    ensureCorelix()   // заранее скачиваем загрузчик, чтобы первый запуск не ждал
+                    ensureCorelix(mc)   // заранее скачиваем загрузчик, чтобы первый запуск не ждал
                 }
                 "fabric" -> {
                     log("Fabric $mc: поиск загрузчика…")

@@ -2897,7 +2897,7 @@ class MainActivity : Activity() {
                 val cxOk = corelixSupported()
                 runOnUiThread { vanilla.addAll(van); corelix.addAll(van.filter { it in cxOk }); loaded = true; render() }
                 // кеш Corelix: если релиз ещё не скачан, подтягиваем его заранее (и заодно список поддерживаемых версий)
-                Thread { ensureCorelix(); val now = corelixSupported(); if (now != cxOk) runOnUiThread { corelix.clear(); corelix.addAll(vanilla.filter { it in now }); render() } }.start()
+                Thread { refreshCorelixVersions(); val now = corelixSupported(); if (now != cxOk) runOnUiThread { corelix.clear(); corelix.addAll(vanilla.filter { it in now }); render() } }.start()
             } catch (e: Throwable) {
                 log("Список версий: $e")
                 runOnUiThread { loaded = true; render() }
