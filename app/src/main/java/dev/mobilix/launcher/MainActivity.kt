@@ -516,7 +516,7 @@ class MainActivity : Activity() {
             setPadding(dp(14), dp(12), dp(14), dp(12))
             background = android.graphics.drawable.GradientDrawable().apply { setColor(Th.drawer); setStroke(dp(2), Th.accent); cornerRadius = dp(12).toFloat() }
             visibility = if (prefs.getBoolean("playedOnce", false)) View.GONE else View.VISIBLE
-            setOnClickListener { openPage(tr("Настройки", "Settings"), settingsPage()) }
+            setOnClickListener { openPageLazy(tr("Настройки", "Settings")) { settingsPage() } }
         }
         skinBox.addView(setupHint, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP)
             .apply { topMargin = dp(14); marginStart = dp(16); marginEnd = dp(16) })
@@ -655,7 +655,7 @@ class MainActivity : Activity() {
             return t
         }
         item("Аккаунт", "Account", PixelIcon.I_USER to PixelIcon.MENU_PAL) { openPage(tr("Аккаунт", "Account"), accountPage()) }
-        item("Настройки", "Settings", PixelIcon.I_GEAR to PixelIcon.MENU_PAL) { openPage(tr("Настройки", "Settings"), settingsPage()) }
+        item("Настройки", "Settings", PixelIcon.I_GEAR to PixelIcon.MENU_PAL) { openPageLazy(tr("Настройки", "Settings")) { settingsPage() } }
         if (compact()) {
             item("Загрузки", "Downloads", PixelIcon.I_VERS to PixelIcon.MENU_PAL) { openPage(tr("Загрузки", "Downloads"), downloadsPage(0)) }
         } else {
@@ -836,6 +836,16 @@ class MainActivity : Activity() {
             pageWrap.translationY = h
             pageWrap.animate().translationY(0f).setDuration(320).setInterpolator(android.view.animation.DecelerateInterpolator()).start()
         }
+    }
+
+    /** Тяжёлую страницу строим после выезда окна, иначе анимация замирает на время построения (~0.5 с). */
+    internal fun openPageLazy(title: String, build: () -> View) {
+        val holder = FrameLayout(this)
+        openPage(title, holder)
+        holder.postDelayed({
+            if (pageOpen && holder.isAttachedToWindow && holder.childCount == 0)
+                holder.addView(build(), FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        }, 340)
     }
 
     private fun closePage() {

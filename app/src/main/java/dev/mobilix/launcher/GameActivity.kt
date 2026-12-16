@@ -173,6 +173,15 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
                 .apply { bottomMargin = (56 * resources.displayMetrics.density).toInt() }
         )
         setContentView(root)
+        // диагностика положения окна/поверхности/слоя управления (для разбора сдвига касаний при вырезе камеры)
+        root.postDelayed({
+            try {
+                fun loc(v: View) = IntArray(2).also { v.getLocationOnScreen(it) }.let { "${v.width}x${v.height}@${it[0]},${it[1]}" }
+                val cut = if (android.os.Build.VERSION.SDK_INT >= 28) root.rootWindowInsets?.displayCutout?.let { "L${it.safeInsetLeft} T${it.safeInsetTop} R${it.safeInsetRight}" } else null
+                val dm = android.util.DisplayMetrics(); windowManager.defaultDisplay.getRealMetrics(dm)
+                say("Окно: экран ${dm.widthPixels}x${dm.heightPixels}, root ${loc(root)}, surface ${loc(sv)}, управление ${loc(controls)}, вырез ${cut ?: "нет"}, scale ${controls.gameScale}, fullscreen=${fullscreen()}")
+            } catch (e: Throwable) { say("Окно: $e") }
+        }, 1500)
     }
 
     private fun copyLog() {
