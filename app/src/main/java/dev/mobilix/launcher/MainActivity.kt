@@ -105,6 +105,7 @@ class MainActivity : Activity() {
     private var drawerW = 0
     private var drawerOpen = false
     private var pageOpen = false
+    private var curTab = -1   // какая вкладка нижней панели открыта сейчас (повторное нажатие закрывает страницу)
     private var accountSkin: SkinView? = null
     private lateinit var verLabel: TextView
     private lateinit var ghItem: TextView
@@ -657,7 +658,7 @@ class MainActivity : Activity() {
         item("Аккаунт", "Account", PixelIcon.I_USER to PixelIcon.MENU_PAL) { openPage(tr("Аккаунт", "Account"), accountPage()) }
         item("Настройки", "Settings", PixelIcon.I_GEAR to PixelIcon.MENU_PAL) { openPageLazy(tr("Настройки", "Settings")) { settingsPage() } }
         if (compact()) {
-            item("Загрузки", "Downloads", PixelIcon.I_VERS to PixelIcon.MENU_PAL) { openPage(tr("Загрузки", "Downloads"), downloadsPage(0)) }
+            item("Загрузки", "Downloads", PixelIcon.I_VERS to PixelIcon.MENU_PAL) { openPageLazy(tr("Загрузки", "Downloads")) { downloadsPage(0) } }
         } else {
             item("Загрузчик версий", "Version loader", PixelIcon.I_VERS to PixelIcon.MENU_PAL) { openPage(tr("Загрузчик версий", "Version loader"), versionsPage()) }
             item("Каталог", "Catalog", PixelIcon.I_CAT to PixelIcon.MENU_PAL) { openPage(tr("Каталог", "Catalog"), catalogPage()) }
@@ -687,7 +688,7 @@ class MainActivity : Activity() {
             hamb.visibility = View.GONE; drawer.visibility = View.GONE; scrim.visibility = View.GONE
             val nav = FxLinear(this).apply { orientation = LinearLayout.HORIZONTAL; if (newUi()) background = GradientDrawable().apply { setColor(Th.bar); setStroke(dp(1), Th.line); cornerRadius = dp(26).toFloat() } else setBackgroundColor(Th.bar) }
             menuEntries.forEachIndexed { i, e ->
-                val cell = FrameLayout(this).apply { isClickable = true; background = selT(Th.bar); setOnClickListener { e.third() } }
+                val cell = FrameLayout(this).apply { isClickable = true; background = selT(Th.bar); setOnClickListener { if (pageOpen && curTab == i) closePage() else { e.third(); curTab = i } } }
                 cell.contentDescription = e.first
                 cell.addView(menuIcon(e.second, cell), FrameLayout.LayoutParams(dp(26), dp(26), Gravity.CENTER))
                 if (i == ghIdx) ghTab = cell
@@ -802,6 +803,7 @@ class MainActivity : Activity() {
     }
 
     internal fun openPage(title: String, content: View, animate: Boolean = true) {
+        curTab = -1
         pageLayer.removeAllViews()
         val pageWrap = FxFrame(this).apply { setBackgroundColor(Th.bg); isClickable = true }
         if (newUi()) pageWrap.addView(AuroraView(this), FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
@@ -851,6 +853,7 @@ class MainActivity : Activity() {
     private fun closePage() {
         if (!pageOpen) return
         pageOpen = false
+        curTab = -1
         catBuild = null
         accountSkin = null
         val page = pageLayer.getChildAt(0) ?: return
@@ -2964,7 +2967,7 @@ class MainActivity : Activity() {
         }
         val buildStart = installed.size + 2   // после версий, «Загрузить другую» и заголовка раздела
         MobDialog(this).setTitle(tr("Версия для игры", "Game version")).setItems(names.toTypedArray()) { _, i ->
-            if (i == installed.size) { if (compact()) openPage(tr("Загрузки", "Downloads"), downloadsPage(0)) else openPage(tr("Загрузчик версий", "Version loader"), versionsPage()) }
+            if (i == installed.size) { if (compact()) openPageLazy(tr("Загрузки", "Downloads")) { downloadsPage(0) } else openPage(tr("Загрузчик версий", "Version loader"), versionsPage()) }
             else if (i >= buildStart) {
                 val b = buildList[i - buildStart]
                 prefs.edit().putString("profile", b.optString("profile")).putString("build", b.optString("id")).apply()
