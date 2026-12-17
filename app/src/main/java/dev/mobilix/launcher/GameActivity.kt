@@ -179,13 +179,15 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
                 fun loc(v: View) = IntArray(2).also { v.getLocationOnScreen(it) }.let { "${v.width}x${v.height}@${it[0]},${it[1]}" }
                 val cut = if (android.os.Build.VERSION.SDK_INT >= 28) root.rootWindowInsets?.displayCutout?.let { "L${it.safeInsetLeft} T${it.safeInsetTop} R${it.safeInsetRight}" } else null
                 val dm = android.util.DisplayMetrics(); windowManager.defaultDisplay.getRealMetrics(dm)
-                say("Окно: экран ${dm.widthPixels}x${dm.heightPixels}, root ${loc(root)}, surface ${loc(sv)}, управление ${loc(controls)}, вырез ${cut ?: "нет"}, scale ${controls.gameScale}, fullscreen=${fullscreen()}")
-            } catch (e: Throwable) { say("Окно: $e") }
+                winDiag = ("Окно: экран ${dm.widthPixels}x${dm.heightPixels}, root ${loc(root)}, surface ${loc(sv)}, управление ${loc(controls)}, вырез ${cut ?: "нет"}, scale ${controls.gameScale}, fullscreen=${fullscreen()}"); say(winDiag)
+            } catch (e: Throwable) { winDiag = "Окно: $e"; say(winDiag) }
         }, 1500)
     }
 
+    private var winDiag = ""
     private fun copyLog() {
         val sb = StringBuilder()
+        if (winDiag.isNotEmpty()) sb.append(winDiag).append("\n\n")
         try {
             val f = gameLog
             if (f != null && f.exists()) {
