@@ -178,8 +178,15 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
             try {
                 fun loc(v: View) = IntArray(2).also { v.getLocationOnScreen(it) }.let { "${v.width}x${v.height}@${it[0]},${it[1]}" }
                 val cut = if (android.os.Build.VERSION.SDK_INT >= 28) root.rootWindowInsets?.displayCutout?.let { "L${it.safeInsetLeft} T${it.safeInsetTop} R${it.safeInsetRight}" } else null
+                if (!fullscreen()) {
+                    var cl = 0
+                    if (android.os.Build.VERSION.SDK_INT >= 30) cl = windowManager.currentWindowMetrics.windowInsets.getInsetsIgnoringVisibility(android.view.WindowInsets.Type.displayCutout()).left
+                    else if (android.os.Build.VERSION.SDK_INT >= 28) cl = root.rootWindowInsets?.displayCutout?.safeInsetLeft ?: 0
+                    val rx = IntArray(2).also { root.getLocationOnScreen(it) }[0]
+                    controls.shiftX = maxOf(cl, rx).toFloat()
+                }
                 val dm = android.util.DisplayMetrics(); windowManager.defaultDisplay.getRealMetrics(dm)
-                winDiag = ("Окно: экран ${dm.widthPixels}x${dm.heightPixels}, root ${loc(root)}, surface ${loc(sv)}, управление ${loc(controls)}, вырез ${cut ?: "нет"}, scale ${controls.gameScale}, fullscreen=${fullscreen()}"); say(winDiag)
+                winDiag = ("Окно: экран ${dm.widthPixels}x${dm.heightPixels}, root ${loc(root)}, surface ${loc(sv)}, управление ${loc(controls)}, вырез ${cut ?: "нет"}, scale ${controls.gameScale}, сдвиг касаний ${controls.shiftX}, fullscreen=${fullscreen()}"); say(winDiag)
             } catch (e: Throwable) { winDiag = "Окно: $e"; say(winDiag) }
         }, 1500)
     }
