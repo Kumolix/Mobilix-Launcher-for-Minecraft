@@ -83,6 +83,10 @@ class ControlsView(ctx: Context) : View(ctx) {
     var gameScale = 1f
     /** Сдвиг касаний влево (px экрана): окно без «рисования под вырезом» игра видит смещённым на ширину выреза. */
     var shiftX = 0f
+    /** Игра в окне без «рисования под вырезом» видит курсор как (x + mapR) * mapK (px вида); в остальных режимах mapR=0, mapK=1. */
+    var mapR = 0f
+    var mapK = 1f
+    private fun gxv(vx: Double) = (vx + mapR * gameScale) * mapK
     private val joy: Boolean = try { JSONObject(File(ctx.filesDir, "game_settings.json").readText()).optBoolean("joystick", false) } catch (_: Throwable) { false }
     private var joyPtr = -1
     private var jdx = 0f
@@ -129,7 +133,7 @@ class ControlsView(ctx: Context) : View(ctx) {
 
     private fun centerCursor() {
         vx = width * gameScale / 2.0; vy = height * gameScale / 2.0
-        try { Native.pushEvent(3, vx - shiftX * gameScale, vy, 0) } catch (_: Throwable) {}
+        try { Native.pushEvent(3, gxv(vx), vy, 0) } catch (_: Throwable) {}
     }
 
     private fun setVm(on: Boolean) {
@@ -522,7 +526,7 @@ class ControlsView(ctx: Context) : View(ctx) {
                 } else {
                     owners[id] = Owner.Gui
                     vx = x.toDouble() * gameScale; vy = y.toDouble() * gameScale
-                    try { Native.pushEvent(3, vx - shiftX * gameScale, vy, 0); Native.pushEvent(4, 0.0, 0.0, 1) } catch (_: Throwable) {}
+                    try { Native.pushEvent(3, gxv(vx), vy, 0); Native.pushEvent(4, 0.0, 0.0, 1) } catch (_: Throwable) {}
                 }
             }
             MotionEvent.ACTION_MOVE -> {
@@ -542,7 +546,7 @@ class ControlsView(ctx: Context) : View(ctx) {
                             if (bedrock && !o.held && !o.moved && (Math.abs(x - o.sx) > 10 * d || Math.abs(y - o.sy) > 10 * d)) { o.moved = true; o.hold?.let { removeCallbacks(it) } }
                             vx += (x - o.lx) * sens; vy += (y - o.ly) * sens
                             o.lx = x; o.ly = y
-                            try { Native.pushEvent(3, vx - shiftX * gameScale, vy, 0) } catch (_: Throwable) {}
+                            try { Native.pushEvent(3, gxv(vx), vy, 0) } catch (_: Throwable) {}
                         }
                         is Owner.Pad -> {
                             val dx = x - o.lx; val dy = y - o.ly
@@ -557,11 +561,11 @@ class ControlsView(ctx: Context) : View(ctx) {
                             } else {
                                 vx = (vx + dx * gameScale * 1.4).coerceIn(0.0, (width * gameScale).toDouble())
                                 vy = (vy + dy * gameScale * 1.4).coerceIn(0.0, (height * gameScale).toDouble())
-                                try { Native.pushEvent(3, vx - shiftX * gameScale, vy, 0) } catch (_: Throwable) {}
+                                try { Native.pushEvent(3, gxv(vx), vy, 0) } catch (_: Throwable) {}
                             }
                         }
                         is Owner.Gui -> if (!editing) {
-                            try { Native.pushEvent(3, (x.toDouble() - shiftX) * gameScale, y.toDouble() * gameScale, 0) } catch (_: Throwable) {}
+                            try { Native.pushEvent(3, gxv(x.toDouble() * gameScale), y.toDouble() * gameScale, 0) } catch (_: Throwable) {}
                         }
                     }
                 }
@@ -573,7 +577,7 @@ class ControlsView(ctx: Context) : View(ctx) {
                 when (o) {
                     is Owner.B -> if (editing) { if (!o.moved) editButton(o.b) else save() } else if (!o.b.toggle) press(o.b, false)
                     is Owner.Gui -> if (!editing) {
-                        try { Native.pushEvent(3, (x.toDouble() - shiftX) * gameScale, y.toDouble() * gameScale, 0); Native.pushEvent(4, 0.0, 0.0, 0) } catch (_: Throwable) {}
+                        try { Native.pushEvent(3, gxv(x.toDouble() * gameScale), y.toDouble() * gameScale, 0); Native.pushEvent(4, 0.0, 0.0, 0) } catch (_: Throwable) {}
                     }
                     is Owner.Pad -> if (!o.moved && e.actionMasked != MotionEvent.ACTION_CANCEL &&
                         android.os.SystemClock.uptimeMillis() - o.t0 < 350) {

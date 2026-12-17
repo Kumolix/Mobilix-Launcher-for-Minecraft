@@ -340,3 +340,36 @@ internal fun MainActivity.ensureAuthlib(): File? {
         if (url == null) null else { downloadBig(url, f); f }
     } catch (e: Exception) { log("authlib-injector: не скачался ($e)"); null }
 }
+
+/** Смена скина в аккаунте Microsoft (официальный API Minecraft Services). Возвращает null при успехе или текст ошибки. */
+internal fun MainActivity.msUploadSkin(png: ByteArray, slim: Boolean): String? {
+    return try {
+        if (!msOn() || !msEnsureSession()) return "нет входа Microsoft"
+        val boundary = "----mobilix" + System.nanoTime()
+        val c = URL("https://api.minecraftservices.com/minecraft/profile/skins").openConnection() as HttpURLConnection
+        c.requestMethod = "POST"; c.doOutput = true; c.connectTimeout = 15000; c.readTimeout = 60000
+        c.setRequestProperty("Authorization", "Bearer " + (prefs.getString("ms_token", "") ?: ""))
+        c.setRequestProperty("User-Agent", "Mobilix/1.8")
+        c.setRequestProperty("Content-Type", "multipart/form-data; boundary=$boundary")
+        c.outputStream.use { o ->
+            o.write(("--$boundary\r\nContent-Disposition: form-data; name=\"variant\"\r\n\r\n" + (if (slim) "slim" else "classic") + "\r\n").toByteArray())
+            o.write(("--$boundary\r\nContent-Disposition: form-data; name=\"file\"; filename=\"skin.png\"\r\nContent-Type: image/png\r\n\r\n").toByteArray())
+            o.write(png); o.write("\r\n--$boundary--\r\n".toByteArray())
+        }
+        val code = c.responseCode
+        if (code in 200..299) null else "HTTP $code"
+    } catch (e: Exception) { e.message ?: e.javaClass.simpleName }
+}
+
+/** Сбрасывает скин аккаунта Microsoft на стандартный. */
+internal fun MainActivity.msResetSkin(): String? {
+    return try {
+        if (!msOn() || !msEnsureSession()) return "нет входа Microsoft"
+        val c = URL("https://api.minecraftservices.com/minecraft/profile/skins/active").openConnection() as HttpURLConnection
+        c.requestMethod = "DELETE"; c.connectTimeout = 15000; c.readTimeout = 30000
+        c.setRequestProperty("Authorization", "Bearer " + (prefs.getString("ms_token", "") ?: ""))
+        c.setRequestProperty("User-Agent", "Mobilix/1.8")
+        val code = c.responseCode
+        if (code in 200..299) null else "HTTP $code"
+    } catch (e: Exception) { e.message ?: e.javaClass.simpleName }
+}

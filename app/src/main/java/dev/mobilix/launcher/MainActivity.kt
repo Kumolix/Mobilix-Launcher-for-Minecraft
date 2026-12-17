@@ -368,10 +368,8 @@ class MainActivity : Activity() {
         val upd = if (updateVer != null) tr("● Вышло обновление $updateVer", "● Update $updateVer available") else null
         link("web.png", tr("Сайт", "Website"), upd ?: "kumolix.github.io/Mobilix-Web",
             "https://kumolix.github.io/Mobilix-Web/", upd != null)
-        link("github.png", "GitHub • Android", upd ?: "Kumolix/Mobilix-Launcher-for-Minecraft",
+        link("github.png", "GitHub", upd ?: "Kumolix/Mobilix-Launcher-for-Minecraft",
             "https://github.com/Kumolix/Mobilix-Launcher-for-Minecraft", upd != null)
-        link("github.png", "GitHub • Windows", upd ?: "Kumolix/Mobilix-Launcher-PC",
-            "https://github.com/Kumolix/Mobilix-Launcher-PC", upd != null)
         link("telegram.png", "Telegram", upd ?: "@mobilix_launcher", "https://t.me/mobilix_launcher", upd != null)
         link("tiktok.png", "TikTok", "@mobilix_launcher", "https://www.tiktok.com/@mobilix_launcher")
         link(null, tr("Политика конфиденциальности", "Privacy Policy"), tr("Данные не собираются", "No data is collected"), "https://github.com/Kumolix/Mobilix-Launcher-for-Minecraft/blob/main/PRIVACY.md")
@@ -517,7 +515,7 @@ class MainActivity : Activity() {
             setPadding(dp(14), dp(12), dp(14), dp(12))
             background = android.graphics.drawable.GradientDrawable().apply { setColor(Th.drawer); setStroke(dp(2), Th.accent); cornerRadius = dp(12).toFloat() }
             visibility = if (prefs.getBoolean("playedOnce", false)) View.GONE else View.VISIBLE
-            setOnClickListener { openPageLazy(tr("Настройки", "Settings")) { settingsPage() } }
+            setOnClickListener { openPage(tr("Настройки", "Settings"), settingsPage()) }
         }
         skinBox.addView(setupHint, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP)
             .apply { topMargin = dp(14); marginStart = dp(16); marginEnd = dp(16) })
@@ -656,9 +654,9 @@ class MainActivity : Activity() {
             return t
         }
         item("Аккаунт", "Account", PixelIcon.I_USER to PixelIcon.MENU_PAL) { openPage(tr("Аккаунт", "Account"), accountPage()) }
-        item("Настройки", "Settings", PixelIcon.I_GEAR to PixelIcon.MENU_PAL) { openPageLazy(tr("Настройки", "Settings")) { settingsPage() } }
+        item("Настройки", "Settings", PixelIcon.I_GEAR to PixelIcon.MENU_PAL) { openPage(tr("Настройки", "Settings"), settingsPage()) }
         if (compact()) {
-            item("Загрузки", "Downloads", PixelIcon.I_VERS to PixelIcon.MENU_PAL) { openPageLazy(tr("Загрузки", "Downloads")) { downloadsPage(0) } }
+            item("Загрузки", "Downloads", PixelIcon.I_VERS to PixelIcon.MENU_PAL) { openPage(tr("Загрузки", "Downloads"), downloadsPage(0)) }
         } else {
             item("Загрузчик версий", "Version loader", PixelIcon.I_VERS to PixelIcon.MENU_PAL) { openPage(tr("Загрузчик версий", "Version loader"), versionsPage()) }
             item("Каталог", "Catalog", PixelIcon.I_CAT to PixelIcon.MENU_PAL) { openPage(tr("Каталог", "Catalog"), catalogPage()) }
@@ -835,8 +833,17 @@ class MainActivity : Activity() {
         pageOpen = true
         val h = rootFrame.height.toFloat().coerceAtLeast(resources.displayMetrics.heightPixels.toFloat())
         if (animate) {
+            // страница стоит за экраном, пока строится и измеряется первый кадр; выезд начинается уже после него, без рывков
             pageWrap.translationY = h
-            pageWrap.animate().translationY(0f).setDuration(320).setInterpolator(android.view.animation.DecelerateInterpolator()).start()
+            pageWrap.viewTreeObserver.addOnPreDraw(object : android.view.ViewTreeObserver.OnPreDrawListener {
+                override fun onPreDraw(): Boolean {
+                    pageWrap.viewTreeObserver.removeOnPreDrawListener(this)
+                    pageWrap.postOnAnimation {
+                        pageWrap.animate().translationY(0f).setDuration(320).setInterpolator(android.view.animation.DecelerateInterpolator()).start()
+                    }
+                    return true
+                }
+            })
         }
     }
 
@@ -2442,6 +2449,14 @@ class MainActivity : Activity() {
         fun btn(t: String, bg: Int, fg: Int = Th.chipText, onClick: () -> Unit) = Button(this).apply {
             text = t; isAllCaps = false; setTextColor(fg); background = sel(bg); setOnClickListener { onClick() }
         }
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        skin.slim = prefs.getBoolean("slim", false)
+        fun offlineTab(col: LinearLayout) {
+            if (elyOn() || msOn()) col.addView(TextView(this).apply {
+                text = tr("Сейчас игра запускается с аккаунтом ${if (msOn()) "Microsoft" else "Ely.by"}. Чтобы играть офлайн, выйдите из него на своей вкладке.",
+                    "The game currently launches with your ${if (msOn()) "Microsoft" else "Ely.by"} account. Sign out on its tab to play offline.")
+                textSize = 13f; setTextColor(Th.dim); setPadding(0, dp(8), 0, dp(4))
+            })
         skin.slim = prefs.getBoolean("slim", false)
         val modelRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
         val modelBtns = ArrayList<TextView>()
@@ -2504,6 +2519,8 @@ class MainActivity : Activity() {
                 Toast.makeText(this, tr("Ник сохранён", "Nickname saved"), Toast.LENGTH_SHORT).show()
             }
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
+        }
+        fun elyTab(col: LinearLayout) {
         if (elyOn()) {
             col.addView(TextView(this).apply {
                 text = tr("Ely.by: ", "Ely.by: ") + nickName(); textSize = 15f; setTextColor(Th.accent); setPadding(0, dp(24), 0, dp(4))
@@ -2512,11 +2529,19 @@ class MainActivity : Activity() {
                 text = tr("Выйти", "Sign out"); isAllCaps = false; setTextColor(0xFFFF6B6B.toInt()); background = sel(0xFF4A0D0D.toInt())
                 setOnClickListener { elyLogout(true); nickText.text = nickName(); openPage(tr("Аккаунт", "Account"), accountPage()) }
             }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44)).apply { topMargin = dp(4) })
+            col.addView(btn(tr("Скачать мой скин с Ely.by", "Get my skin from Ely.by"), Th.chip) { importSkin("ely", nickName()) },
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44)).apply { topMargin = dp(12) })
+            col.addView(btn(tr("Сменить скин на сайте ely.by", "Change skin on ely.by"), Th.chip) {
+                try { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://ely.by/skins"))) } catch (_: Exception) {}
+            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44)).apply { topMargin = dp(8) })
         } else {
+            col.addView(TextView(this).apply { text = tr("Войдите, чтобы играть под аккаунтом Ely.by и видеть свой скин.", "Sign in to play with your Ely.by account and see your skin."); textSize = 13f; setTextColor(Th.dim); setPadding(0, dp(16), 0, 0) })
             col.addView(btn(tr("Войти через Ely.by", "Sign in with Ely.by"), Th.chip) {
                 elyDialog { openPage(tr("Аккаунт", "Account"), accountPage()) }
-            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44)).apply { topMargin = dp(24) })
+            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44)).apply { topMargin = dp(12) })
         }
+        }
+        fun msTab(col: LinearLayout) {
         // кнопка Microsoft по их правилам: белый фон, рамка, логотип слева
         val ms = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER; setPadding(dp(12), 0, dp(12), 0)
@@ -2533,8 +2558,18 @@ class MainActivity : Activity() {
         }
         ms.addView(MsLogoView(this), LinearLayout.LayoutParams(dp(21), dp(21)))
         ms.addView(TextView(this).apply { text = tr("Войти через Microsoft", "Sign in with Microsoft"); textSize = 15f; setTextColor(0xFF5E5E5E.toInt()); setPadding(dp(12), 0, 0, 0) })
-        col.addView(ms, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44)).apply { topMargin = dp(12) })
+        col.addView(ms, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44)).apply { topMargin = dp(16) })
         if (msOn()) {
+            col.addView(btn(tr("Загрузить скин в аккаунт Microsoft (PNG)", "Upload skin to Microsoft account (PNG)"), Th.chip) {
+                startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/png"), 79)
+            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44)).apply { topMargin = dp(12) })
+            col.addView(btn(tr("Сбросить скин аккаунта", "Reset account skin"), Th.chip2) {
+                Thread {
+                    val err = msResetSkin()
+                    runOnUiThread { Toast.makeText(this, if (err == null) tr("Скин сброшен", "Skin reset") else tr("Не удалось: ", "Failed: ") + err, Toast.LENGTH_LONG).show() }
+                    if (err == null) { try { importSkinNow("mojang", nickName(), true) } catch (_: Exception) {} }
+                }.start()
+            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44)).apply { topMargin = dp(8) })
             ms.visibility = View.GONE
             col.addView(TextView(this).apply {
                 text = "Microsoft: " + nickName(); textSize = 15f; setTextColor(Th.accent); setPadding(0, dp(24), 0, dp(4))
@@ -2544,6 +2579,13 @@ class MainActivity : Activity() {
                 setOnClickListener { msLogout(true); nickText.text = nickName(); openPage(tr("Аккаунт", "Account"), accountPage()) }
             }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44)).apply { topMargin = dp(4) })
         }
+        }
+        val mode0 = if (msOn()) 2 else if (elyOn()) 1 else 0
+        fun fill(m: Int) { box.removeAllViews(); when (m) { 0 -> offlineTab(box); 1 -> elyTab(box); else -> msTab(box) } }
+        col.addView(chipRow(listOf(tr("Офлайн", "Offline"), "Ely.by", "Microsoft"), mode0, 3) { fill(it) },
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10) })
+        col.addView(box)
+        fill(mode0)
         col.addView(TextView(this).apply {
             text = tr("Скин применяется и в игре: лаунчер подставляет его как стандартный скин (ресурспак Mobilix-skin). Ширина рук в игре зависит от UUID игрока.",
                 "The skin is also applied in-game as the default skin (Mobilix-skin resource pack). Arm width in-game depends on the player UUID.")
@@ -2702,6 +2744,21 @@ class MainActivity : Activity() {
             data.clipData?.let { cd -> for (i in 0 until cd.itemCount) list.add(cd.getItemAt(i).uri) }
             if (list.isEmpty()) data.data?.let { list.add(it) }
             if (list.isNotEmpty()) importUris(list)
+            return
+        }
+        if (requestCode == 79 && resultCode == RESULT_OK && data?.data != null) {
+            try {
+                val bytes = contentResolver.openInputStream(data.data!!)!!.use { it.readBytes() }
+                val bmp = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                if (bmp == null || bmp.width != 64 || bmp.height != 64) { Toast.makeText(this, tr("Нужен скин PNG 64×64", "Need a 64×64 PNG skin"), Toast.LENGTH_LONG).show(); return }
+                Toast.makeText(this, tr("Загрузка скина в аккаунт…", "Uploading skin…"), Toast.LENGTH_SHORT).show()
+                val slim = prefs.getBoolean("slim", false)
+                Thread {
+                    val err = msUploadSkin(bytes, slim)
+                    runOnUiThread { Toast.makeText(this, if (err == null) tr("Скин обновлён (на серверах может появиться не сразу)", "Skin updated (may take a moment on servers)") else tr("Не удалось: ", "Failed: ") + err, Toast.LENGTH_LONG).show() }
+                    if (err == null) { File(filesDir, "skin_custom.png").writeBytes(bytes); runOnUiThread { skinView.setSkin(bmp); accountSkin?.setSkin(bmp) } }
+                }.start()
+            } catch (e: Throwable) { Toast.makeText(this, "Ошибка: $e", Toast.LENGTH_LONG).show() }
             return
         }
         if (requestCode != 77 || resultCode != RESULT_OK) return
@@ -2967,7 +3024,7 @@ class MainActivity : Activity() {
         }
         val buildStart = installed.size + 2   // после версий, «Загрузить другую» и заголовка раздела
         MobDialog(this).setTitle(tr("Версия для игры", "Game version")).setItems(names.toTypedArray()) { _, i ->
-            if (i == installed.size) { if (compact()) openPageLazy(tr("Загрузки", "Downloads")) { downloadsPage(0) } else openPage(tr("Загрузчик версий", "Version loader"), versionsPage()) }
+            if (i == installed.size) { if (compact()) openPage(tr("Загрузки", "Downloads"), downloadsPage(0)) else openPage(tr("Загрузчик версий", "Version loader"), versionsPage()) }
             else if (i >= buildStart) {
                 val b = buildList[i - buildStart]
                 prefs.edit().putString("profile", b.optString("profile")).putString("build", b.optString("id")).apply()

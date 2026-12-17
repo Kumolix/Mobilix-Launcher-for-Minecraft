@@ -58,7 +58,8 @@ class SkinView(ctx: Context) : View(ctx) {
         val a = Math.toRadians(yaw.toDouble()); val ca = Math.cos(a).toFloat(); val sa = Math.sin(a).toFloat()
         val p = Math.toRadians(-pitch.toDouble()); val cp = Math.cos(p).toFloat(); val sp = Math.sin(p).toFloat()
         val dist = 70f
-        val f = h * 0.88f * dist / 36f
+        // масштаб по меньшей стороне: на узкой высокой панели (после поворота экрана) модель не должна вылезать за ширину
+        val f = minOf(h * 0.88f / 36f, w * 0.9f / 22f) * dist
         for (pt in parts) {
             val hx = pt.w / 2 + pt.infl; val hy = pt.h / 2 + pt.infl; val hz = pt.d / 2 + pt.infl
             val tw = pt.w.toInt(); val th = pt.h.toInt(); val td = pt.d.toInt()
