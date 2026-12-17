@@ -835,7 +835,7 @@ class MainActivity : Activity() {
         if (animate) {
             // страница стоит за экраном, пока строится и измеряется первый кадр; выезд начинается уже после него, без рывков
             pageWrap.translationY = h
-            pageWrap.viewTreeObserver.addOnPreDraw(object : android.view.ViewTreeObserver.OnPreDrawListener {
+            pageWrap.viewTreeObserver.addOnPreDrawListener(object : android.view.ViewTreeObserver.OnPreDrawListener {
                 override fun onPreDraw(): Boolean {
                     pageWrap.viewTreeObserver.removeOnPreDrawListener(this)
                     pageWrap.postOnAnimation {
@@ -3088,6 +3088,8 @@ class MainActivity : Activity() {
             if (b) DownloadService.start(this) else DownloadService.stop(this)
         } catch (_: Throwable) {
         }
+        // на время загрузки фиксируем ориентацию: окно не пересоздаётся при повороте, поэтому раскладка должна совпадать с экраном
+        try { requestedOrientation = if (b) android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LOCKED else android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED } catch (_: Throwable) {}
         playBtn.isEnabled = !b
         playBtn.alpha = if (b) 0.6f else 1f
         if (::menuWipe.isInitialized) menuWipe.isEnabled = !b
