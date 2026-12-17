@@ -183,15 +183,16 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
                     if (android.os.Build.VERSION.SDK_INT >= 30) cl = windowManager.currentWindowMetrics.windowInsets.getInsetsIgnoringVisibility(android.view.WindowInsets.Type.displayCutout()).left
                     else if (android.os.Build.VERSION.SDK_INT >= 28) cl = root.rootWindowInsets?.displayCutout?.safeInsetLeft ?: 0
                     val rx = IntArray(2).also { root.getLocationOnScreen(it) }[0]
-                    controls.shiftX = maxOf(cl, rx).toFloat()
+                    controls.shiftX = (if (cl > 0) cl else rx).toFloat(); shiftSrc = "вырез=$cl, окно.x=$rx"
                 }
                 val dm = android.util.DisplayMetrics(); windowManager.defaultDisplay.getRealMetrics(dm)
-                winDiag = ("Окно: экран ${dm.widthPixels}x${dm.heightPixels}, root ${loc(root)}, surface ${loc(sv)}, управление ${loc(controls)}, вырез ${cut ?: "нет"}, scale ${controls.gameScale}, сдвиг касаний ${controls.shiftX}, fullscreen=${fullscreen()}"); say(winDiag)
+                winDiag = ("Окно: экран ${dm.widthPixels}x${dm.heightPixels}, root ${loc(root)}, surface ${loc(sv)}, управление ${loc(controls)}, вырез ${cut ?: "нет"}, scale ${controls.gameScale}, сдвиг касаний ${controls.shiftX} ($shiftSrc), fullscreen=${fullscreen()}"); say(winDiag)
             } catch (e: Throwable) { winDiag = "Окно: $e"; say(winDiag) }
         }, 1500)
     }
 
     private var winDiag = ""
+    private var shiftSrc = ""
     private fun copyLog() {
         val sb = StringBuilder()
         if (winDiag.isNotEmpty()) sb.append(winDiag).append("\n\n")
