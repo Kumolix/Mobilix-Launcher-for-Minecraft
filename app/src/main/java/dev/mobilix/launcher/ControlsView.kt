@@ -307,10 +307,14 @@ class ControlsView(ctx: Context) : View(ctx) {
     private fun drawBtn(c: Canvas, b: Btn) {
         val r = rect(b)
         val lit = b.pressed || b.on || (b.kind == K_VMOUSE && vm)
-        fill.color = if (lit) 0xAAFFFFFF.toInt() else if (editing) 0x66FFD54F else 0x44FFFFFF
-        c.drawRoundRect(r, 14f * d, 14f * d, fill)
-        line.color = if (editing) 0xFFFFC107.toInt() else 0x88FFFFFF.toInt()
-        c.drawRoundRect(r, 14f * d, 14f * d, line)
+        // плоский современный вид: тёмная полупрозрачная плашка, тонкая рамка, скругление от размера кнопки
+        val rad = minOf(r.width(), r.height()) * 0.3f
+        fill.color = if (lit) 0xB3FFFFFF.toInt() else if (editing) 0x66FFD54F else 0x66181C22
+        c.drawRoundRect(r, rad, rad, fill)
+        val sw = line.strokeWidth; line.strokeWidth = 1f * d
+        line.color = if (editing) 0xFFFFC107.toInt() else if (lit) 0x00000000 else 0x55FFFFFF
+        c.drawRoundRect(r, rad, rad, line)
+        line.strokeWidth = sw
         txt.color = if (lit) Color.BLACK else Color.WHITE
         txt.textSize = (if (b.label.length > 3) 11f else 15f).coerceAtMost(b.h * 0.4f) * d
         c.drawText(b.label, r.centerX(), r.centerY() + txt.textSize * 0.35f, txt)
