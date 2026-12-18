@@ -1170,7 +1170,7 @@ class MainActivity : Activity() {
         return col
     }
 
-    private fun chipRow(labels: List<String>, selected: Int, perRow: Int = 4, onPick: (Int) -> Unit): LinearLayout {
+    private fun chipRow(labels: List<String>, selected: Int, perRow: Int = 4, fill: Boolean = false, onPick: (Int) -> Unit): LinearLayout {
         // больше 4 кнопок переносятся на вторую строку, чтобы не уезжать за край экрана
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val views = ArrayList<TextView>()
@@ -1184,7 +1184,7 @@ class MainActivity : Activity() {
                 setOnClickListener { paint(i); onPick(i) }
             }
             views.add(t)
-            if (perRow >= labels.size) { t.setPadding(dp(4), dp(10), dp(4), dp(10)); row.addView(t, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = if (i < labels.size - 1) dp(6) else 0 }) }
+            if (perRow >= labels.size || fill) { t.setPadding(dp(4), dp(10), dp(4), dp(10)); row.addView(t, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = if (i % perRow < perRow - 1 && i < labels.size - 1) dp(6) else 0 }) }
             else row.addView(t, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(8) })
         }
         paint(selected)
@@ -1237,7 +1237,7 @@ class MainActivity : Activity() {
                 .put("bedrock", prefs.getBoolean("bedrock", false))
                 .put("hideSys", prefs.getBoolean("hideSys", false))
                 .put("fps", prefs.getInt("fps", 0))
-                .put("fullscreen", prefs.getBoolean("fullscreen", false)).toString())
+                .put("fullscreen", prefs.getBoolean("fullscreen", true)).toString())
         } catch (_: Exception) {}
     }
 
@@ -1322,7 +1322,7 @@ class MainActivity : Activity() {
             }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46)).apply { topMargin = dp(8) })
         }
         col.addView(TextView(this).apply { text = tr("Новый интерфейс (тест)", "New interface (test)"); setTextColor(Th.text); setPadding(0, dp(16), 0, dp(6)) })
-        col.addView(chipRow(listOf(tr("Классический", "Classic"), tr("Новый", "New"), tr("Минимал", "Minimal"), tr("Стекло", "Glass")), uiStyle(), 2) { i ->
+        col.addView(chipRow(listOf(tr("Классический", "Classic"), tr("Новый", "New"), tr("Минимал", "Minimal"), tr("Стекло", "Glass")), uiStyle(), 2, true) { i ->
             prefs.edit().putInt("uiStyle", i).putBoolean("newUi", i >= 1).apply()
             recreate()
         })
@@ -1456,7 +1456,7 @@ class MainActivity : Activity() {
         col.addView(note(tr("Мипмапы — уменьшенные копии текстур. На слабых видеочипах их загрузка сильно роняет FPS в мире. «Авто» подбирает ступень по видеочипу: мощные — 4, послабее — 3, затем 2, 1 и 0 для самых слабых (на Adreno 618 из A52 нужен 0). Подбор ставится один раз, потом ваш выбор в самой игре сохраняется. Число: ставится при каждом запуске. Применяется при следующем запуске.",
             "Mipmaps are smaller copies of textures. On weak GPUs uploading them can crush FPS in the world. Auto picks a step from the GPU: strong chips 4, weaker 3, then 2, 1 and 0 for the weakest (the Adreno 618 in the Galaxy A52 needs 0). The pick is applied once, then your in-game choice is kept. A number is applied on every launch. Applied on next launch.")))
         col.addView(TextView(this).apply { text = tr("Полноэкранный режим", "Full screen mode"); setTextColor(Th.text); setPadding(0, dp(18), 0, dp(6)) })
-        col.addView(chipRow(listOf(tr("Выкл", "Off"), tr("Вкл", "On")), if (prefs.getBoolean("fullscreen", false)) 1 else 0) { i ->
+        col.addView(chipRow(listOf(tr("Выкл", "Off"), tr("Вкл", "On")), if (prefs.getBoolean("fullscreen", true)) 1 else 0) { i ->
             prefs.edit().putBoolean("fullscreen", i == 1).apply(); writeGameSettings()
         })
         col.addView(note(tr("Игра рисуется и под вырезом фронтальной камеры. Если появится серая полоса — выключите.", "The game draws under the front camera cutout. If a grey bar appears, turn it off.")))

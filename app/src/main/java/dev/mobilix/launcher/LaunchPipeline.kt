@@ -578,7 +578,7 @@ private fun MainActivity.buildLaunchArgs(p: LaunchPlan) {
         jvmArgs = listOf("-Djava.library.path=${natives.path}", "-cp", p.classpath.joinToString(":"))
         // размер окна для игры = размер поверхности в GameActivity (с учётом «разрешения рендера» и полного экрана),
         // иначе 1.12.2 строит интерфейс под полный экран и рисует в меньшую поверхность: меню уезжает вправо вверх
-        val dm = if (prefs.getBoolean("fullscreen", false)) android.util.DisplayMetrics().also { windowManager.defaultDisplay.getRealMetrics(it) } else resources.displayMetrics
+        val dm = if (prefs.getBoolean("fullscreen", true)) android.util.DisplayMetrics().also { windowManager.defaultDisplay.getRealMetrics(it) } else resources.displayMetrics
         val rsc = effectiveScale().coerceIn(30, 100)
         val sw = maxOf(dm.widthPixels, dm.heightPixels) * rsc / 100; val sh = minOf(dm.widthPixels, dm.heightPixels) * rsc / 100
         val base = v.getString("minecraftArguments").trim().split(Regex("\\s+")).map(sub)

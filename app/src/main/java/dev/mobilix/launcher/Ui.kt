@@ -565,30 +565,23 @@ class GlassBgView(ctx: Context) : View(ctx) {
 class GlassDrawable(color: Int, private val rad: Float, private val sw: Float, private val light: Boolean, private val baseA: Int = 0x66) : android.graphics.drawable.Drawable() {
     private val rgb = color and 0xFFFFFF
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val sheen = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = sw * 1.3f }
-    private val low = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = sw }
+    private val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = sw }
     private val r = RectF()
     override fun onBoundsChange(b: android.graphics.Rect) {
-        val h = b.height().toFloat(); if (b.width() <= 0 || h <= 0f) return
-        val top = (minOf(baseA + 0x28, 0xFF) shl 24) or rgb
-        val bot = (maxOf(baseA - 0x18, 0x20) shl 24) or rgb
+        if (b.width() <= 0 || b.height() <= 0) return
+        // мягкая матовая заливка: чуть светлее сверху, без фасок и бликов
+        val top = (minOf(baseA + 0x14, 0xFF) shl 24) or rgb
+        val bot = (baseA shl 24) or rgb
         fill.shader = android.graphics.LinearGradient(0f, b.top.toFloat(), 0f, b.bottom.toFloat(), top, bot, Shader.TileMode.CLAMP)
-        val sa = if (light) 0x99 else 0x44
-        sheen.shader = android.graphics.LinearGradient(0f, b.top.toFloat(), 0f, b.top + h * 0.55f, (sa shl 24) or 0xFFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP)
+        // тонкая рамка: светлая сверху-слева, растворяется к низу-справа
         edge.shader = android.graphics.LinearGradient(b.left.toFloat(), b.top.toFloat(), b.right.toFloat(), b.bottom.toFloat(),
-            intArrayOf(0xE6FFFFFF.toInt(), 0x33FFFFFF, 0x14FFFFFF, 0x66FFFFFF), floatArrayOf(0f, 0.35f, 0.7f, 1f), Shader.TileMode.CLAMP)
-        low.shader = android.graphics.LinearGradient(0f, b.top.toFloat(), 0f, b.bottom.toFloat(),
-            intArrayOf(0x00000000, 0x00000000, if (light) 0x33000000 else 0x66000000), floatArrayOf(0f, 0.6f, 1f), Shader.TileMode.CLAMP)
+            intArrayOf(if (light) 0x66FFFFFF else 0x55FFFFFF, 0x14FFFFFF), null, Shader.TileMode.CLAMP)
     }
     override fun draw(c: Canvas) {
-        val b = bounds; val h = sw
+        val b = bounds; val h = sw / 2f
         r.set(b.left + h, b.top + h, b.right - h, b.bottom - h)
-        val rd = (rad - h).coerceAtLeast(0f)
-        c.drawRoundRect(r, rd, rd, fill)
-        c.drawRoundRect(r, rd, rd, sheen)
-        c.drawRoundRect(r, rd, rd, low)
-        c.drawRoundRect(r, rd, rd, edge)
+        c.drawRoundRect(r, rad, rad, fill)
+        c.drawRoundRect(r, rad, rad, edge)
     }
     override fun setAlpha(a: Int) {}
     override fun setColorFilter(cf: android.graphics.ColorFilter?) {}
