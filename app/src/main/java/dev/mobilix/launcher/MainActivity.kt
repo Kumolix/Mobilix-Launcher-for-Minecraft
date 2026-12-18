@@ -341,10 +341,8 @@ class MainActivity : Activity() {
     internal fun glass() = uiStyle() == 3
     /** Фон окна: у «Авроры» живой, у «Стекла» статичный мягкий, у «Минимала» плоский. */
     internal fun bgLayer(): View? = when (uiStyle()) { 1 -> AuroraView(this); 3 -> GlassBgView(this); else -> null }
-    internal fun rr(color: Int, r: Int = 14) = GradientDrawable().apply {
-        if (glass()) { setColor((color and 0xFFFFFF) or 0x59000000); setStroke(dp(1), if (Th.light) 0x33000000 else 0x33FFFFFF) } else setColor(color)
-        cornerRadius = dp(r).toFloat()
-    }
+    internal fun rr(color: Int, r: Int = 14): android.graphics.drawable.Drawable =
+        if (glass()) GlassDrawable(color, dp(r).toFloat(), dp(1).toFloat(), Th.light) else GradientDrawable().apply { setColor(color); cornerRadius = dp(r).toFloat() }
     /** Компактный интерфейс: Версии, Каталог и Сборки объединены в «Загрузки»; раскладка, язык и удаление скачанного ушли в настройки. */
     internal fun compact() = prefs.getBoolean("compact", false)
     private var ghIdx = -1
@@ -507,7 +505,7 @@ class MainActivity : Activity() {
 
         // область 3D-скина
         val skinBox = FxFrame(this).apply {
-            if (newUi()) { background = GradientDrawable().apply { setColor((Th.skinBg and 0xFFFFFF) or (if (glass()) 0x50000000 else 0xB0000000.toInt())); if (uiStyle() != 2) setStroke(dp(1), if (glass()) (if (Th.light) 0x33000000 else 0x40FFFFFF) else (Th.accent and 0xFFFFFF) or 0x66000000); cornerRadius = dp(26).toFloat() }; clipToOutline = true; outlineProvider = android.view.ViewOutlineProvider.BACKGROUND } else setBackgroundColor(Th.skinBg)
+            if (newUi()) { background = GradientDrawable().apply { setColor((Th.skinBg and 0xFFFFFF) or 0xB0000000.toInt()); if (uiStyle() != 2) setStroke(dp(1), (Th.accent and 0xFFFFFF) or 0x66000000); cornerRadius = dp(26).toFloat() }; clipToOutline = true; outlineProvider = android.view.ViewOutlineProvider.BACKGROUND } else setBackgroundColor(Th.skinBg)
         }
         skinView = SkinView(this)
         skinBox.addView(skinView, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
