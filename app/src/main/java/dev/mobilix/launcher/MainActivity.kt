@@ -505,7 +505,7 @@ class MainActivity : Activity() {
 
         // область 3D-скина
         val skinBox = FxFrame(this).apply {
-            if (newUi()) { background = GradientDrawable().apply { setColor((Th.skinBg and 0xFFFFFF) or 0xB0000000.toInt()); if (uiStyle() != 2) setStroke(dp(1), (Th.accent and 0xFFFFFF) or 0x66000000); cornerRadius = dp(26).toFloat() }; clipToOutline = true; outlineProvider = android.view.ViewOutlineProvider.BACKGROUND } else setBackgroundColor(Th.skinBg)
+            if (newUi()) { background = if (glass()) GlassDrawable(Th.skinBg, dp(26).toFloat(), dp(1).toFloat(), Th.light) else GradientDrawable().apply { setColor((Th.skinBg and 0xFFFFFF) or 0xB0000000.toInt()); if (uiStyle() != 2) setStroke(dp(1), (Th.accent and 0xFFFFFF) or 0x66000000); cornerRadius = dp(26).toFloat() }; clipToOutline = true; outlineProvider = android.view.ViewOutlineProvider.BACKGROUND } else setBackgroundColor(Th.skinBg)
         }
         skinView = SkinView(this)
         skinBox.addView(skinView, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
@@ -691,7 +691,7 @@ class MainActivity : Activity() {
         if (navBottom()) {
             // нижняя панель только с иконками (как в мессенджерах); боковое меню не используется
             hamb.visibility = View.GONE; drawer.visibility = View.GONE; scrim.visibility = View.GONE
-            val nav = FxLinear(this).apply { orientation = LinearLayout.HORIZONTAL; if (newUi()) background = GradientDrawable().apply { setColor(if (glass()) ((Th.bar and 0xFFFFFF) or 0x66000000) else Th.bar); setStroke(dp(1), if (glass()) (if (Th.light) 0x33000000 else 0x40FFFFFF) else Th.line); cornerRadius = dp(26).toFloat() } else setBackgroundColor(Th.bar) }
+            val nav = FxLinear(this).apply { orientation = LinearLayout.HORIZONTAL; if (newUi()) background = if (glass()) GlassDrawable(Th.bar, dp(26).toFloat(), dp(1).toFloat(), Th.light) else GradientDrawable().apply { setColor(Th.bar); setStroke(dp(1), Th.line); cornerRadius = dp(26).toFloat() } else setBackgroundColor(Th.bar) }
             menuEntries.forEachIndexed { i, e ->
                 val cell = FrameLayout(this).apply { isClickable = true; background = selT(Th.bar); setOnClickListener { if (pageOpen && curTab == i) closePage() else { e.third(); curTab = i } } }
                 cell.contentDescription = e.first

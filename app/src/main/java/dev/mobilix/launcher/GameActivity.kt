@@ -184,7 +184,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
                     if (android.os.Build.VERSION.SDK_INT >= 30) cl = windowManager.currentWindowMetrics.windowInsets.getInsetsIgnoringVisibility(android.view.WindowInsets.Type.displayCutout()).left
                     else if (android.os.Build.VERSION.SDK_INT >= 28) cl = root.rootWindowInsets?.displayCutout?.safeInsetLeft ?: 0
                     val rx = IntArray(2).also { root.getLocationOnScreen(it) }[0]
-                    val rr = (if (cl > 0) cl else rx).toFloat(); controls.mapR = rr; controls.mapK = if (rr > 0f) 0.941f else 1f; shiftSrc = "вырез=$cl, окно.x=$rx"
+                    val rr = (if (cl > 0) cl else rx).toFloat(); controls.mapR = rr; controls.mapK = 1f; shiftSrc = "вырез=$cl, окно.x=$rx"
                 }
                 val dm = android.util.DisplayMetrics(); windowManager.defaultDisplay.getRealMetrics(dm)
                 winDiag = ("Окно: экран ${dm.widthPixels}x${dm.heightPixels}, root ${loc(root)}, surface ${loc(sv)}, управление ${loc(controls)}, вырез ${cut ?: "нет"}, scale ${controls.gameScale}, карта касаний (x+${controls.mapR})*${controls.mapK} ($shiftSrc), fullscreen=${fullscreen()}"); say(winDiag)

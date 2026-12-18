@@ -86,7 +86,12 @@ class ControlsView(ctx: Context) : View(ctx) {
     /** Игра в окне без «рисования под вырезом» видит курсор как (x + mapR) * mapK (px вида); в остальных режимах mapR=0, mapK=1. */
     var mapR = 0f
     var mapK = 1f
-    private fun gxv(vx: Double) = (vx + mapR * gameScale) * mapK
+    private fun gxv(vx: Double): Double {
+        if (mapR <= 0f) return vx
+        // по замерам: слева нужно ~57% выреза, справа ~100% (сдвиг растёт линейно вдоль экрана)
+        val w = (width * gameScale).toDouble().coerceAtLeast(1.0)
+        return vx + mapR * gameScale * (0.57 + 0.43 * (vx / w).coerceIn(0.0, 1.0))
+    }
     private val joy: Boolean = try { JSONObject(File(ctx.filesDir, "game_settings.json").readText()).optBoolean("joystick", false) } catch (_: Throwable) { false }
     private var joyPtr = -1
     private var jdx = 0f

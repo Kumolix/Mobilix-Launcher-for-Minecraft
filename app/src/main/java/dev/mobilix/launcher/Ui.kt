@@ -174,7 +174,7 @@ class MobDialog(private val ctx: Context) {
         val card = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(18), dp(20), dp(14))
-            background = if (Th.glass) GradientDrawable().apply { setColor((Th.drawer and 0xFFFFFF) or 0xD0000000.toInt()); setStroke(dp(1), if (Th.light) 0x33000000 else 0x55FFFFFF); cornerRadius = dp(26).toFloat() } else if (Th.modern) GradientDrawable().apply { setColor(Th.drawer); setStroke(dp(1), (Th.accent and 0xFFFFFF) or 0x80000000.toInt()); cornerRadius = dp(26).toFloat() } else GradientDrawable().apply { setColor(Th.drawer); setStroke(dp(2), Th.act); cornerRadius = dp(6).toFloat() }
+            background = if (Th.glass) GlassDrawable((Th.drawer and 0xFFFFFF) or 0xFF000000.toInt(), dp(26).toFloat(), dp(1).toFloat(), Th.light, 0xE0) else if (Th.modern) GradientDrawable().apply { setColor(Th.drawer); setStroke(dp(1), (Th.accent and 0xFFFFFF) or 0x80000000.toInt()); cornerRadius = dp(26).toFloat() } else GradientDrawable().apply { setColor(Th.drawer); setStroke(dp(2), Th.act); cornerRadius = dp(6).toFloat() }
             if (Th.modern) setPadding(dp(24), dp(22), dp(24), dp(18))
         }
         title?.let { t ->
@@ -552,9 +552,45 @@ class GlassBgView(ctx: Context) : View(ctx) {
             p.shader = RadialGradient(cx, cy, r, intArrayOf(c0, c0 and 0xFFFFFF), floatArrayOf(0f, 1f), Shader.TileMode.CLAMP)
             c.drawCircle(cx, cy, r, p)
         }
-        blob(w * 0.2f, h * 0.15f, big * 0.6f, Th.accent, 95)
-        blob(w * 0.85f, h * 0.5f, big * 0.65f, ThemeMath.mix(Th.accent, Th.text, 0.35f), 70)
-        blob(w * 0.35f, h * 0.95f, big * 0.55f, Th.act, 80)
+        blob(w * 0.15f, h * 0.12f, big * 0.6f, Th.accent, 150)
+        blob(w * 0.9f, h * 0.45f, big * 0.6f, ThemeMath.mix(Th.accent, Th.text, 0.35f), 120)
+        blob(w * 0.55f, h * 0.3f, big * 0.3f, Th.accent, 70)
+        blob(w * 0.35f, h * 0.95f, big * 0.55f, Th.act, 130)
         p.shader = null
     }
+}
+
+
+/** «Стекло»: полупрозрачная панель с объёмом: градиент заливки, блик сверху, светлая кромка (ярче сверху), тёмная нижняя кромка. */
+class GlassDrawable(color: Int, private val rad: Float, private val sw: Float, private val light: Boolean, private val baseA: Int = 0x66) : android.graphics.drawable.Drawable() {
+    private val rgb = color and 0xFFFFFF
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val sheen = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = sw * 1.3f }
+    private val low = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = sw }
+    private val r = RectF()
+    override fun onBoundsChange(b: android.graphics.Rect) {
+        val h = b.height().toFloat(); if (b.width() <= 0 || h <= 0f) return
+        val top = (minOf(baseA + 0x28, 0xFF) shl 24) or rgb
+        val bot = (maxOf(baseA - 0x18, 0x20) shl 24) or rgb
+        fill.shader = android.graphics.LinearGradient(0f, b.top.toFloat(), 0f, b.bottom.toFloat(), top, bot, Shader.TileMode.CLAMP)
+        val sa = if (light) 0x99 else 0x44
+        sheen.shader = android.graphics.LinearGradient(0f, b.top.toFloat(), 0f, b.top + h * 0.55f, (sa shl 24) or 0xFFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP)
+        edge.shader = android.graphics.LinearGradient(b.left.toFloat(), b.top.toFloat(), b.right.toFloat(), b.bottom.toFloat(),
+            intArrayOf(0xE6FFFFFF.toInt(), 0x33FFFFFF, 0x14FFFFFF, 0x66FFFFFF), floatArrayOf(0f, 0.35f, 0.7f, 1f), Shader.TileMode.CLAMP)
+        low.shader = android.graphics.LinearGradient(0f, b.top.toFloat(), 0f, b.bottom.toFloat(),
+            intArrayOf(0x00000000, 0x00000000, if (light) 0x33000000 else 0x66000000), floatArrayOf(0f, 0.6f, 1f), Shader.TileMode.CLAMP)
+    }
+    override fun draw(c: Canvas) {
+        val b = bounds; val h = sw
+        r.set(b.left + h, b.top + h, b.right - h, b.bottom - h)
+        val rd = (rad - h).coerceAtLeast(0f)
+        c.drawRoundRect(r, rd, rd, fill)
+        c.drawRoundRect(r, rd, rd, sheen)
+        c.drawRoundRect(r, rd, rd, low)
+        c.drawRoundRect(r, rd, rd, edge)
+    }
+    override fun setAlpha(a: Int) {}
+    override fun setColorFilter(cf: android.graphics.ColorFilter?) {}
+    @Suppress("OVERRIDE_DEPRECATION") override fun getOpacity() = android.graphics.PixelFormat.TRANSLUCENT
 }
