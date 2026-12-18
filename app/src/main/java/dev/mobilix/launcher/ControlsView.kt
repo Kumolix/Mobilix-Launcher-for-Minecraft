@@ -705,6 +705,55 @@ class ControlsView(ctx: Context) : View(ctx) {
             .show()
     }
 
+    // ---------- шаблоны раскладки ----------
+    private val presetDir get() = File(context.filesDir, if (bedrock) "ctl_presets_bedrock" else "ctl_presets")
+    private fun userPresets(): List<String> = (presetDir.listFiles() ?: emptyArray()).filter { it.name.endsWith(".json") }.map { it.name.removeSuffix(".json") }.sorted()
+    private fun presetFile(name: String) = File(presetDir, name.replace(Regex("[^\\p{L}\\p{N} _.-]"), "_").take(32) + ".json")
+
+    /** Встроенные шаблоны строятся из раскладки по умолчанию. */
+    private fun applyBuiltin(which: Int) {
+        defaults()
+        when (which) {
+            1 -> { // Минимал: только движение, прыжок, присед, бить/ставить, инвентарь, меню, скрытие и клавиатура
+                val keep = setOf('W'.code, 'A'.code, 'S'.code, 'D'.code, 32, 340, 'E'.code, 256)
+                buttons.retainAll { (it.kind == K_KEY && it.code in keep) || (it.kind == K_MOUSE && it.code <= 1) || it.kind == K_HIDE || it.kind == K_KEYBOARD }
+            }
+            2 -> { // PvP: крупные бить/прыжок/движение, хотбар и бег под рукой
+                for (b in buttons) if ((b.kind == K_MOUSE && b.code == 0) || (b.kind == K_KEY && (b.code == 32 || b.code == 'W'.code))) { b.w = (b.w * 1.3f).toInt(); b.h = (b.h * 1.3f).toInt() }
+            }
+        }
+        save(); invalidate()
+    }
+
+    private fun applyUser(name: String) {
+        try { file.writeText(presetFile(name).readText()); buttons.clear(); load(); invalidate() } catch (_: Throwable) {}
+    }
+
+    fun templatesDialog() {
+        val user = userPresets()
+        val items = ArrayList<String>()
+        items.add("По умолчанию"); items.add("Минимал"); items.add("PvP")
+        user.forEach { items.add("★ $it") }
+        items.add("+ Сохранить текущую раскладку…")
+        if (user.isNotEmpty()) items.add("Удалить шаблон…")
+        MobDialog(context).setTitle("Шаблоны раскладки").setItems(items.toTypedArray()) { _, i ->
+            when {
+                i <= 2 -> applyBuiltin(i)
+                i < 3 + user.size -> applyUser(user[i - 3])
+                i == 3 + user.size -> {
+                    val et = android.widget.EditText(context).apply { hint = "Название"; setSingleLine(true); filters = arrayOf(android.text.InputFilter.LengthFilter(24)) }
+                    val box = LinearLayout(context).apply { setPadding(40, 20, 40, 10); addView(et) }
+                    MobDialog(context).setTitle("Сохранить шаблон").setView(box)
+                        .setPositiveButton("Сохранить") { _, _ ->
+                            val n = et.text.toString().trim()
+                            if (n.isNotEmpty()) { try { presetDir.mkdirs(); save(); presetFile(n).writeText(file.readText()) } catch (_: Throwable) {} }
+                        }.setNegativeButton("Отмена", null).show()
+                }
+                else -> MobDialog(context).setTitle("Удалить шаблон").setItems(user.toTypedArray()) { _, j -> presetFile(user[j]).delete() }.show()
+            }
+        }.show()
+    }
+
     fun cameraDialog() {
         val box = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; setPadding(40, 20, 40, 10) }
         box.addView(seek(context, "Чувствительность камеры, %", 20, 400, (sens * 100).toInt()) { sens = it / 100f })

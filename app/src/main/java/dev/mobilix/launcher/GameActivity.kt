@@ -164,6 +164,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
             orientation = android.widget.LinearLayout.HORIZONTAL
             addView(eb("+ Кнопка") { controls.newButton() })
             addView(eb("Камера") { controls.cameraDialog() })
+            addView(eb("Шаблоны") { controls.templatesDialog() })
             addView(eb("Сброс") { controls.reset() })
             addView(eb("Готово") { layoutBtn.performClick() })
         }

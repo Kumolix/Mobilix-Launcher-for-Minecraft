@@ -60,6 +60,8 @@ object Th {
     var classic = false
     /** «Новый интерфейс»: скруглённые окна и карточки. */
     var modern = false
+    /** «Стекло»: полупрозрачные поверхности со светлой рамкой. */
+    var glass = false
     private fun c(d: Long, l: Long) = (if (light) l else d).toInt()
     private fun n(cd: Long, cl: Long, nd: Long, nl: Long) = c(if (classic) cd else nd, if (classic) cl else nl)
     val bg get() = custom?.get("bg") ?: n(0xFF0B0F0C, 0xFFF1F6F2, 0xFF0C0D0F, 0xFFF4F5F7)
@@ -172,7 +174,7 @@ class MobDialog(private val ctx: Context) {
         val card = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(18), dp(20), dp(14))
-            background = if (Th.modern) GradientDrawable().apply { setColor(Th.drawer); setStroke(dp(1), (Th.accent and 0xFFFFFF) or 0x80000000.toInt()); cornerRadius = dp(26).toFloat() } else GradientDrawable().apply { setColor(Th.drawer); setStroke(dp(2), Th.act); cornerRadius = dp(6).toFloat() }
+            background = if (Th.glass) GradientDrawable().apply { setColor((Th.drawer and 0xFFFFFF) or 0xD0000000.toInt()); setStroke(dp(1), if (Th.light) 0x33000000 else 0x55FFFFFF); cornerRadius = dp(26).toFloat() } else if (Th.modern) GradientDrawable().apply { setColor(Th.drawer); setStroke(dp(1), (Th.accent and 0xFFFFFF) or 0x80000000.toInt()); cornerRadius = dp(26).toFloat() } else GradientDrawable().apply { setColor(Th.drawer); setStroke(dp(2), Th.act); cornerRadius = dp(6).toFloat() }
             if (Th.modern) setPadding(dp(24), dp(22), dp(24), dp(18))
         }
         title?.let { t ->
@@ -534,6 +536,25 @@ class AuroraView(ctx: Context) : View(ctx) {
         blob((w * (0.25 + 0.2 * Math.sin(a))).toFloat(), (h * (0.2 + 0.1 * Math.cos(a))).toFloat(), big * 0.55f, Th.accent, 70)
         blob((w * (0.8 + 0.15 * Math.cos(a * 1.0 + 1))).toFloat(), (h * (0.55 + 0.15 * Math.sin(a + 2))).toFloat(), big * 0.6f, Th.act, 85)
         blob((w * (0.4 + 0.2 * Math.sin(a + 4))).toFloat(), (h * (0.95 + 0.05 * Math.cos(a))).toFloat(), big * 0.5f, Th.accent, 45)
+        p.shader = null
+    }
+}
+
+
+/** Статичный мягкий фон для «Стекла»: три размытых цветовых пятна, без анимации (почти не нагружает). */
+class GlassBgView(ctx: Context) : View(ctx) {
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+    override fun onDraw(c: Canvas) {
+        val w = width.toFloat(); val h = height.toFloat(); if (w == 0f) return
+        val big = maxOf(w, h)
+        fun blob(cx: Float, cy: Float, r: Float, col: Int, alpha: Int) {
+            val c0 = (col and 0xFFFFFF) or (alpha shl 24)
+            p.shader = RadialGradient(cx, cy, r, intArrayOf(c0, c0 and 0xFFFFFF), floatArrayOf(0f, 1f), Shader.TileMode.CLAMP)
+            c.drawCircle(cx, cy, r, p)
+        }
+        blob(w * 0.2f, h * 0.15f, big * 0.6f, Th.accent, 95)
+        blob(w * 0.85f, h * 0.5f, big * 0.65f, ThemeMath.mix(Th.accent, Th.text, 0.35f), 70)
+        blob(w * 0.35f, h * 0.95f, big * 0.55f, Th.act, 80)
         p.shader = null
     }
 }

@@ -334,8 +334,17 @@ class MainActivity : Activity() {
     }
     internal fun navBottom() = prefs.getString("nav", "side") == "bottom"
     /** Тестовый «новый интерфейс»: скруглённые карточки, плавающая панель, градиентная «Играть». Цвета берутся из текущей (в т.ч. своей) темы. */
-    internal fun newUi() = prefs.getBoolean("newUi", false)
-    internal fun rr(color: Int, r: Int = 14) = GradientDrawable().apply { setColor(color); cornerRadius = dp(r).toFloat() }
+    /** Стиль интерфейса: 0 классический, 1 новый («Аврора»), 2 «Минимал», 3 «Стекло». */
+    internal fun uiStyle(): Int = if (prefs.contains("uiStyle")) prefs.getInt("uiStyle", 0) else if (prefs.getBoolean("newUi", false)) 1 else 0
+    internal fun newUi() = uiStyle() >= 1
+    internal fun aurora() = uiStyle() == 1
+    internal fun glass() = uiStyle() == 3
+    /** Фон окна: у «Авроры» живой, у «Стекла» статичный мягкий, у «Минимала» плоский. */
+    internal fun bgLayer(): View? = when (uiStyle()) { 1 -> AuroraView(this); 3 -> GlassBgView(this); else -> null }
+    internal fun rr(color: Int, r: Int = 14) = GradientDrawable().apply {
+        if (glass()) { setColor((color and 0xFFFFFF) or 0x59000000); setStroke(dp(1), if (Th.light) 0x33000000 else 0x33FFFFFF) } else setColor(color)
+        cornerRadius = dp(r).toFloat()
+    }
     /** Компактный интерфейс: Версии, Каталог и Сборки объединены в «Загрузки»; раскладка, язык и удаление скачанного ушли в настройки. */
     internal fun compact() = prefs.getBoolean("compact", false)
     private var ghIdx = -1
@@ -468,13 +477,13 @@ class MainActivity : Activity() {
         }
         Th.light = prefs.getString("theme", "dark") == "light"
         Th.classic = prefs.getString("style", "new") == "old"
-        Th.modern = newUi()
+        Th.modern = newUi(); Th.glass = glass()
         applySavedCustom()
         Fx.kind = season(); Fx.on = prefs.getBoolean("fxOn", true)
         drawerW = resources.displayMetrics.widthPixels - dp(64)
 
         rootFrame = FrameLayout(this).apply { setBackgroundColor(Th.bg); fitsSystemWindows = true }
-        if (newUi()) rootFrame.addView(AuroraView(this), FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        bgLayer()?.let { rootFrame.addView(it, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)) }
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         rootFrame.addView(root, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
 
@@ -486,7 +495,7 @@ class MainActivity : Activity() {
         season()?.let { sn ->
             titleRow.addView(seasonIcon(sn), LinearLayout.LayoutParams(dp(22), dp(22)).apply { marginStart = dp(6) })
         }
-        if (newUi()) (titleRow.getChildAt(0) as TextView).apply { post { paint.shader = android.graphics.LinearGradient(0f, 0f, width.toFloat(), 0f, intArrayOf(Th.accent, ThemeMath.mix(Th.accent, Th.text, 0.7f), Th.accent), null, android.graphics.Shader.TileMode.CLAMP); invalidate() } }
+        if (aurora()) (titleRow.getChildAt(0) as TextView).apply { post { paint.shader = android.graphics.LinearGradient(0f, 0f, width.toFloat(), 0f, intArrayOf(Th.accent, ThemeMath.mix(Th.accent, Th.text, 0.7f), Th.accent), null, android.graphics.Shader.TileMode.CLAMP); invalidate() } }
         titleBox.addView(titleRow)
         verLabel = TextView(this).apply {
             text = versionLabel(); textSize = 11f; setTextColor(Th.dim); gravity = Gravity.CENTER
@@ -498,7 +507,7 @@ class MainActivity : Activity() {
 
         // область 3D-скина
         val skinBox = FxFrame(this).apply {
-            if (newUi()) { background = GradientDrawable().apply { setColor((Th.skinBg and 0xFFFFFF) or 0xB0000000.toInt()); setStroke(dp(1), (Th.accent and 0xFFFFFF) or 0x66000000); cornerRadius = dp(26).toFloat() }; clipToOutline = true; outlineProvider = android.view.ViewOutlineProvider.BACKGROUND } else setBackgroundColor(Th.skinBg)
+            if (newUi()) { background = GradientDrawable().apply { setColor((Th.skinBg and 0xFFFFFF) or (if (glass()) 0x50000000 else 0xB0000000.toInt())); if (uiStyle() != 2) setStroke(dp(1), if (glass()) (if (Th.light) 0x33000000 else 0x40FFFFFF) else (Th.accent and 0xFFFFFF) or 0x66000000); cornerRadius = dp(26).toFloat() }; clipToOutline = true; outlineProvider = android.view.ViewOutlineProvider.BACKGROUND } else setBackgroundColor(Th.skinBg)
         }
         skinView = SkinView(this)
         skinBox.addView(skinView, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
@@ -581,7 +590,7 @@ class MainActivity : Activity() {
             background = sel(Th.act); isAllCaps = false
             if (newUi()) {
                 fun g(a: Int, b: Int) = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(a, b)).apply { cornerRadius = dp(18).toFloat() }
-                val hi = ThemeMath.mix(Th.act, Th.accent, 0.55f)
+                val hi = if (uiStyle() == 2) Th.act else ThemeMath.mix(Th.act, Th.accent, 0.55f)
                 background = android.graphics.drawable.StateListDrawable().apply {
                     addState(intArrayOf(-android.R.attr.state_enabled), g(ThemeMath.mix(Th.act, Th.bg, 0.55f), ThemeMath.mix(hi, Th.bg, 0.55f)))
                     addState(intArrayOf(android.R.attr.state_pressed), g(ThemeMath.mix(Th.act, Th.bg, 0.3f), ThemeMath.mix(hi, Th.bg, 0.3f)))
@@ -589,7 +598,7 @@ class MainActivity : Activity() {
                 }
                 typeface = Typeface.create("sans-serif-medium", Typeface.BOLD); letterSpacing = 0.08f; stateListAnimator = null; elevation = 0f
             }
-            if (newUi()) post { animate().scaleX(1.025f).scaleY(1.025f).setDuration(1400).withEndAction(object : Runnable { var up = false
+            if (aurora()) post { animate().scaleX(1.025f).scaleY(1.025f).setDuration(1400).withEndAction(object : Runnable { var up = false
                 override fun run() { up = !up; val v = if (up) 1f else 1.025f; animate().scaleX(v).scaleY(v).setDuration(1400).withEndAction(this).start() } }).start() }
             setOnClickListener { start() }
         }
@@ -684,7 +693,7 @@ class MainActivity : Activity() {
         if (navBottom()) {
             // нижняя панель только с иконками (как в мессенджерах); боковое меню не используется
             hamb.visibility = View.GONE; drawer.visibility = View.GONE; scrim.visibility = View.GONE
-            val nav = FxLinear(this).apply { orientation = LinearLayout.HORIZONTAL; if (newUi()) background = GradientDrawable().apply { setColor(Th.bar); setStroke(dp(1), Th.line); cornerRadius = dp(26).toFloat() } else setBackgroundColor(Th.bar) }
+            val nav = FxLinear(this).apply { orientation = LinearLayout.HORIZONTAL; if (newUi()) background = GradientDrawable().apply { setColor(if (glass()) ((Th.bar and 0xFFFFFF) or 0x66000000) else Th.bar); setStroke(dp(1), if (glass()) (if (Th.light) 0x33000000 else 0x40FFFFFF) else Th.line); cornerRadius = dp(26).toFloat() } else setBackgroundColor(Th.bar) }
             menuEntries.forEachIndexed { i, e ->
                 val cell = FrameLayout(this).apply { isClickable = true; background = selT(Th.bar); setOnClickListener { if (pageOpen && curTab == i) closePage() else { e.third(); curTab = i } } }
                 cell.contentDescription = e.first
@@ -804,7 +813,7 @@ class MainActivity : Activity() {
         curTab = -1
         pageLayer.removeAllViews()
         val pageWrap = FxFrame(this).apply { setBackgroundColor(Th.bg); isClickable = true }
-        if (newUi()) pageWrap.addView(AuroraView(this), FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        bgLayer()?.let { pageWrap.addView(it, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)) }
         val page = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val head = FrameLayout(this).apply { setBackgroundColor(if (newUi()) Color.TRANSPARENT else Th.bar) }
         if (newUi()) {
@@ -1315,8 +1324,8 @@ class MainActivity : Activity() {
             }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46)).apply { topMargin = dp(8) })
         }
         col.addView(TextView(this).apply { text = tr("Новый интерфейс (тест)", "New interface (test)"); setTextColor(Th.text); setPadding(0, dp(16), 0, dp(6)) })
-        col.addView(chipRow(listOf(tr("Классический", "Classic"), tr("Новый", "New")), if (newUi()) 1 else 0) { i ->
-            prefs.edit().putBoolean("newUi", i == 1).apply()
+        col.addView(chipRow(listOf(tr("Классический", "Classic"), tr("Новый", "New"), tr("Минимал", "Minimal"), tr("Стекло", "Glass")), uiStyle(), 2) { i ->
+            prefs.edit().putInt("uiStyle", i).putBoolean("newUi", i >= 1).apply()
             recreate()
         })
         col.addView(note(tr("Скруглённые карточки, плавающая нижняя панель и градиентная кнопка «Играть». Работает со всеми темами, включая свои.", "Rounded cards, a floating bottom bar and a gradient Play button. Works with every theme, including custom ones.")))
