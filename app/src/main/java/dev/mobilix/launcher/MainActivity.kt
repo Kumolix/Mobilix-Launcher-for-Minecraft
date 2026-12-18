@@ -280,7 +280,9 @@ class MainActivity : Activity() {
         fun btn(text: String, primary: Boolean, onClick: () -> Unit) = TextView(this).apply {
             this.text = text; textSize = 14f; gravity = Gravity.CENTER; isClickable = true
             setTextColor(if (primary) Color.WHITE else Th.text2); setPadding(dp(16), dp(10), dp(16), dp(10))
-            setBackgroundColor(if (primary) Th.act else Th.chip); setOnClickListener { onClick() }
+            val bc = if (primary) Th.act else Th.chip
+            if (newUi()) background = rr(bc, 14) else setBackgroundColor(bc)
+            setOnClickListener { onClick() }
         }
         if (idx >= 0) bar.addView(btn(tr("Удалить", "Delete"), false) {
             val l = loadCustoms(); if (idx < l.size) l.removeAt(idx)
@@ -1178,7 +1180,7 @@ class MainActivity : Activity() {
         var row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         box.addView(row)
         labels.forEachIndexed { i, l ->
-            if (i > 0 && i % perRow == 0) { row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }; box.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) }) }
+            if (i > 0 && i % perRow == 0) { row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }; box.addView(row, LinearLayout.LayoutParams(if (fill) ViewGroup.LayoutParams.MATCH_PARENT else ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) }) }
             val t = TextView(this).apply {
                 text = l; textSize = 14f; setTextColor(Th.chipText); gravity = Gravity.CENTER; setPadding(dp(14), dp(10), dp(14), dp(10))
                 setOnClickListener { paint(i); onPick(i) }

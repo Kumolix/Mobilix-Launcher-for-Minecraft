@@ -547,13 +547,16 @@ class GlassBgView(ctx: Context) : View(ctx) {
     override fun onDraw(c: Canvas) {
         val w = width.toFloat(); val h = height.toFloat(); if (w == 0f) return
         val big = maxOf(w, h)
+        // основа: фон темы с мягким градиентом (смена цвета фона хорошо видна)
+        p.shader = android.graphics.LinearGradient(0f, 0f, w, h, ThemeMath.mix(Th.bg, 0xFFFFFFFF.toInt(), 0.18f), ThemeMath.mix(Th.bg, 0xFF000000.toInt(), 0.25f), Shader.TileMode.CLAMP)
+        c.drawRect(0f, 0f, w, h, p)
         fun blob(cx: Float, cy: Float, r: Float, col: Int, alpha: Int) {
             val c0 = (col and 0xFFFFFF) or (alpha shl 24)
             p.shader = RadialGradient(cx, cy, r, intArrayOf(c0, c0 and 0xFFFFFF), floatArrayOf(0f, 1f), Shader.TileMode.CLAMP)
             c.drawCircle(cx, cy, r, p)
         }
-        blob(w * 0.15f, h * 0.12f, big * 0.6f, Th.accent, 150)
-        blob(w * 0.9f, h * 0.45f, big * 0.6f, ThemeMath.mix(Th.accent, Th.text, 0.35f), 120)
+        blob(w * 0.15f, h * 0.12f, big * 0.6f, ThemeMath.mix(Th.bg, Th.accent, 0.7f), 200)
+        blob(w * 0.9f, h * 0.45f, big * 0.6f, ThemeMath.mix(Th.bg, 0xFFFFFFFF.toInt(), 0.5f), 150)
         blob(w * 0.55f, h * 0.3f, big * 0.3f, Th.accent, 70)
         blob(w * 0.35f, h * 0.95f, big * 0.55f, Th.act, 130)
         p.shader = null
