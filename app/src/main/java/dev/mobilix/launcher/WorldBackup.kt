@@ -63,7 +63,7 @@ object WorldBackup {
                 val j = JSONObject(s.readText())
                 val gameDir = File(j.getString("gameDir"))
                 val start = j.getLong("start")
-                if (BuildConfig.LABS) {
+                if (true) {
                     // MobiLabs: метка сессии удаляется только после успешной копии; при сбое (например, нет места) до 3 попыток
                     failed = false
                     endedMarker(root).delete()
@@ -103,7 +103,7 @@ object WorldBackup {
             failed = true
             return null
         }
-        if (BuildConfig.LABS) prunePerWorld(root, gameDir) else list(root, gameDir).drop(KEEP).forEach { it.delete() }
+        if (true) prunePerWorld(root, gameDir) else list(root, gameDir).drop(KEEP).forEach { it.delete() }
         return "${worlds.size}"
     }
 

@@ -1366,7 +1366,7 @@ class MainActivity : Activity() {
         })
         col.addView(note(tr("Перед запуском Fabric или Forge лаунчер подбирает скачанным из каталога модам файлы под вашу версию игры и загрузчик, докачивает обязательные зависимости и предупреждает, если чего-то не хватает. Моды другого загрузчика отключаются всегда (папка mods-disabled), это не зависит от переключателя.",
             "Before a Fabric or Forge launch, the launcher picks files for mods downloaded from the catalog that match your game version and loader, downloads required dependencies and warns about anything missing. Mods for another loader are always disabled (mods-disabled folder), regardless of this switch.")))
-        if (BuildConfig.LABS) {
+        if (true) {
             col.addView(TextView(this).apply { text = tr("Отдельная папка для каждой версии", "Separate game folder per version"); setTextColor(Th.text); setPadding(0, dp(16), 0, dp(6)) })
             col.addView(chipRow(listOf(tr("Выкл", "Off"), tr("Вкл", "On")), if (prefs.getBoolean("splitGameDirs", false)) 1 else 0) { i ->
                 prefs.edit().putBoolean("splitGameDirs", i == 1).apply()
@@ -1393,10 +1393,10 @@ class MainActivity : Activity() {
         col = colS
         col.addView(Button(this).apply {
             text = tr("Открыть папку игры", "Open game folder"); isAllCaps = false; setTextColor(Th.chipText); background = sel(Th.chip)
-            setOnClickListener { if (BuildConfig.LABS && prefs.getInt("fileMgr", 0) == 1) openBuiltinExplorer(curGameDir().apply { mkdirs() }) else openGameFolder() }
+            setOnClickListener { if (prefs.getInt("fileMgr", 0) == 1) openBuiltinExplorer(curGameDir().apply { mkdirs() }) else openGameFolder() }
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46)).apply { topMargin = dp(14) })
-        if (BuildConfig.LABS) col.addView(chipRow(listOf(tr("Системный проводник", "System file manager"), tr("Встроенный проводник", "Built-in explorer")), prefs.getInt("fileMgr", 0), 2) { i -> prefs.edit().putInt("fileMgr", i).apply() })
-        col.addView(note((if (BuildConfig.LABS) tr("Системный проводник или встроенный (если системный не видит папку: краш-репорты, логи). Путь копируется в буфер.", "System file manager or the built-in one (if the system one cannot see the folder: crash reports, logs). The path is copied.") else tr("Откроется «Мои файлы» (Samsung) или стандартный проводник. Путь также скопирован в буфер.", "Opens My Files (Samsung) or the system file manager. The path is also copied."))))
+        if (true) col.addView(chipRow(listOf(tr("Системный проводник", "System file manager"), tr("Встроенный проводник", "Built-in explorer")), prefs.getInt("fileMgr", 0), 2) { i -> prefs.edit().putInt("fileMgr", i).apply() })
+        col.addView(note((if (true) tr("Системный проводник или встроенный (если системный не видит папку: краш-репорты, логи). Путь копируется в буфер.", "System file manager or the built-in one (if the system one cannot see the folder: crash reports, logs). The path is copied.") else tr("Откроется «Мои файлы» (Samsung) или стандартный проводник. Путь также скопирован в буфер.", "Opens My Files (Samsung) or the system file manager. The path is also copied."))))
         col.addView(Button(this).apply {
             text = tr("Импорт файлов из памяти телефона", "Import files from phone storage"); isAllCaps = false; setTextColor(Th.chipText); background = sel(Th.chip)
             setOnClickListener { importFiles() }
@@ -3377,7 +3377,7 @@ class MainActivity : Activity() {
  */
 internal fun MainActivity.gameFolderName(base: String, legacy: Boolean, profile: String): String {
     if (legacy) return "game-$base"
-    if (!BuildConfig.LABS || !prefs.getBoolean("splitGameDirs", false)) return "game"
+    if (!prefs.getBoolean("splitGameDirs", false)) return "game"
     val kind = when {
         profile.startsWith("fabric-loader-") -> "fabric"; profile.startsWith("quilt-loader-") -> "quilt"
         profile.startsWith("neoforge-") -> "neoforge"; profile.startsWith("corelix-") -> "corelix"
