@@ -105,6 +105,7 @@ class MainActivity : Activity() {
     private var drawerW = 0
     private var drawerOpen = false
     private var pageOpen = false
+    private var curTab = -1   // какая вкладка нижней панели открыта сейчас (повторное нажатие закрывает страницу)
     private var accountSkin: SkinView? = null
     private lateinit var verLabel: TextView
     private lateinit var ghItem: TextView
@@ -279,7 +280,9 @@ class MainActivity : Activity() {
         fun btn(text: String, primary: Boolean, onClick: () -> Unit) = TextView(this).apply {
             this.text = text; textSize = 14f; gravity = Gravity.CENTER; isClickable = true
             setTextColor(if (primary) Color.WHITE else Th.text2); setPadding(dp(16), dp(10), dp(16), dp(10))
-            setBackgroundColor(if (primary) Th.act else Th.chip); setOnClickListener { onClick() }
+            val bc = if (primary) Th.act else Th.chip
+            if (newUi()) background = rr(bc, 14) else setBackgroundColor(bc)
+            setOnClickListener { onClick() }
         }
         if (idx >= 0) bar.addView(btn(tr("Удалить", "Delete"), false) {
             val l = loadCustoms(); if (idx < l.size) l.removeAt(idx)
@@ -333,10 +336,17 @@ class MainActivity : Activity() {
     }
     internal fun navBottom() = prefs.getString("nav", "side") == "bottom"
     /** Тестовый «новый интерфейс»: скруглённые карточки, плавающая панель, градиентная «Играть». Цвета берутся из текущей (в т.ч. своей) темы. */
-    internal fun newUi() = prefs.getBoolean("newUi", true)
-    internal fun rr(color: Int, r: Int = 14) = GradientDrawable().apply { setColor(color); cornerRadius = dp(r).toFloat() }
+    /** Стиль интерфейса: 0 классический, 1 новый («Аврора»), 2 «Минимал», 3 «Стекло». */
+    internal fun uiStyle(): Int = if (prefs.contains("uiStyle")) prefs.getInt("uiStyle", 0) else if (prefs.getBoolean("newUi", false)) 1 else 0
+    internal fun newUi() = uiStyle() >= 1
+    internal fun aurora() = uiStyle() == 1
+    internal fun glass() = uiStyle() == 3
+    /** Фон окна: у «Авроры» живой, у «Стекла» статичный мягкий, у «Минимала» плоский. */
+    internal fun bgLayer(): View? = when (uiStyle()) { 1 -> AuroraView(this); 3 -> GlassBgView(this); else -> null }
+    internal fun rr(color: Int, r: Int = 14): android.graphics.drawable.Drawable =
+        if (glass()) GlassDrawable(color, dp(r).toFloat(), dp(1).toFloat(), Th.light) else GradientDrawable().apply { setColor(color); cornerRadius = dp(r).toFloat() }
     /** Компактный интерфейс: Версии, Каталог и Сборки объединены в «Загрузки»; раскладка, язык и удаление скачанного ушли в настройки. */
-    internal fun compact() = prefs.getBoolean("compact", true)
+    internal fun compact() = prefs.getBoolean("compact", false)
     private var ghIdx = -1
     private var settingsTab = 0
     private var updateVer: String? = null
@@ -354,7 +364,7 @@ class MainActivity : Activity() {
                 background = sel(if (hi) Th.altBg else Th.chip); isClickable = true
                 setOnClickListener { try { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url))) } catch (_: Exception) {} }
             }
-            val ic: View = if (icon != null) ImageView(this).apply { setImageDrawable(asset(icon, icon == "site.png")); scaleType = ImageView.ScaleType.FIT_CENTER }
+            val ic: View = if (icon != null) ImageView(this).apply { setImageDrawable(asset(icon, icon == "web.png")); scaleType = ImageView.ScaleType.FIT_CENTER }
                 else PixelIcon(this, PixelIcon.SHIELD, PixelIcon.SHIELD_PAL)
             row.addView(ic, LinearLayout.LayoutParams(dp(44), dp(44)).apply { marginEnd = dp(16) })
             val txt = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -365,12 +375,10 @@ class MainActivity : Activity() {
             col.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(72)).apply { bottomMargin = dp(12) })
         }
         val upd = if (updateVer != null) tr("● Вышло обновление $updateVer", "● Update $updateVer available") else null
-        link("site.png", tr("Сайт", "Website"), upd ?: "kumolix.github.io/Mobilix-Web",
+        link("web.png", tr("Сайт", "Website"), upd ?: "kumolix.github.io/Mobilix-Web",
             "https://kumolix.github.io/Mobilix-Web/", upd != null)
-        link("github.png", "GitHub • Android", upd ?: "Kumolix/Mobilix-Launcher-for-Minecraft",
+        link("github.png", "GitHub", upd ?: "Kumolix/Mobilix-Launcher-for-Minecraft",
             "https://github.com/Kumolix/Mobilix-Launcher-for-Minecraft", upd != null)
-        link("github.png", "GitHub • Windows", upd ?: "Kumolix/Mobilix-Launcher-PC",
-            "https://github.com/Kumolix/Mobilix-Launcher-PC", upd != null)
         link("telegram.png", "Telegram", upd ?: "@mobilix_launcher", "https://t.me/mobilix_launcher", upd != null)
         link("tiktok.png", "TikTok", "@mobilix_launcher", "https://www.tiktok.com/@mobilix_launcher")
         link(null, tr("Политика конфиденциальности", "Privacy Policy"), tr("Данные не собираются", "No data is collected"), "https://github.com/Kumolix/Mobilix-Launcher-for-Minecraft/blob/main/PRIVACY.md")
@@ -432,11 +440,17 @@ class MainActivity : Activity() {
         return m
     }
     internal fun tr(ru: String, en: String) = when (lang()) { "en" -> en; "zh" -> zhDict()[ru] ?: en; else -> ru }
-    internal fun elyOn() = !prefs.getString("ely_token", "").isNullOrEmpty()
+    internal fun elyIn() = !prefs.getString("ely_token", "").isNullOrEmpty()
+    internal fun msIn() = !prefs.getString("ms_token", "").isNullOrEmpty()
+    internal fun accMode(): Int {
+        val m = prefs.getInt("acc_mode", -1)
+        return when { m == 2 && msIn() -> 2; m == 1 && elyIn() -> 1; m == 0 -> 0; msIn() -> 2; elyIn() -> 1; else -> 0 }
+    }
+    internal fun elyOn() = accMode() == 1
     /** Включить, когда Mojang одобрит appID: до этого вход через Microsoft всё равно получает 403. */
     private val MS_APPROVED = false
 
-    internal fun msOn() = !prefs.getString("ms_token", "").isNullOrEmpty()
+    internal fun msOn() = accMode() == 2
     internal fun nickName() = if (msOn()) (prefs.getString("ms_name", NICK) ?: NICK) else if (elyOn()) (prefs.getString("ely_name", NICK) ?: NICK) else (prefs.getString("nick", NICK) ?: NICK)
     internal fun authUuid(): String = if (msOn()) prefs.getString("ms_uuid", "")!! else if (elyOn()) prefs.getString("ely_uuid", "")!! else skinUuid()
     internal fun authToken(): String = if (msOn()) prefs.getString("ms_token", "0")!! else if (elyOn()) prefs.getString("ely_token", "0")!! else "0"
@@ -469,13 +483,13 @@ class MainActivity : Activity() {
         }
         Th.light = prefs.getString("theme", "dark") == "light"
         Th.classic = prefs.getString("style", "new") == "old"
-        Th.modern = newUi()
+        Th.modern = newUi(); Th.glass = glass()
         applySavedCustom()
         Fx.kind = season(); Fx.on = prefs.getBoolean("fxOn", true)
         drawerW = resources.displayMetrics.widthPixels - dp(64)
 
         rootFrame = FrameLayout(this).apply { setBackgroundColor(Th.bg); fitsSystemWindows = true }
-        if (newUi()) rootFrame.addView(AuroraView(this), FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        bgLayer()?.let { rootFrame.addView(it, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)) }
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         rootFrame.addView(root, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
 
@@ -487,7 +501,7 @@ class MainActivity : Activity() {
         season()?.let { sn ->
             titleRow.addView(seasonIcon(sn), LinearLayout.LayoutParams(dp(22), dp(22)).apply { marginStart = dp(6) })
         }
-        if (newUi()) (titleRow.getChildAt(0) as TextView).apply { post { paint.shader = android.graphics.LinearGradient(0f, 0f, width.toFloat(), 0f, intArrayOf(Th.accent, ThemeMath.mix(Th.accent, Th.text, 0.7f), Th.accent), null, android.graphics.Shader.TileMode.CLAMP); invalidate() } }
+        if (aurora()) (titleRow.getChildAt(0) as TextView).apply { post { paint.shader = android.graphics.LinearGradient(0f, 0f, width.toFloat(), 0f, intArrayOf(Th.accent, ThemeMath.mix(Th.accent, Th.text, 0.7f), Th.accent), null, android.graphics.Shader.TileMode.CLAMP); invalidate() } }
         titleBox.addView(titleRow)
         verLabel = TextView(this).apply {
             text = versionLabel(); textSize = 11f; setTextColor(Th.dim); gravity = Gravity.CENTER
@@ -499,7 +513,7 @@ class MainActivity : Activity() {
 
         // область 3D-скина
         val skinBox = FxFrame(this).apply {
-            if (newUi()) { background = GradientDrawable().apply { setColor((Th.skinBg and 0xFFFFFF) or 0xB0000000.toInt()); setStroke(dp(1), (Th.accent and 0xFFFFFF) or 0x66000000); cornerRadius = dp(26).toFloat() }; clipToOutline = true; outlineProvider = android.view.ViewOutlineProvider.BACKGROUND } else setBackgroundColor(Th.skinBg)
+            if (newUi()) { background = if (glass()) GlassDrawable(Th.skinBg, dp(26).toFloat(), dp(1).toFloat(), Th.light) else GradientDrawable().apply { setColor((Th.skinBg and 0xFFFFFF) or 0xB0000000.toInt()); if (uiStyle() != 2) setStroke(dp(1), (Th.accent and 0xFFFFFF) or 0x66000000); cornerRadius = dp(26).toFloat() }; clipToOutline = true; outlineProvider = android.view.ViewOutlineProvider.BACKGROUND } else setBackgroundColor(Th.skinBg)
         }
         skinView = SkinView(this)
         skinBox.addView(skinView, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
@@ -582,7 +596,7 @@ class MainActivity : Activity() {
             background = sel(Th.act); isAllCaps = false
             if (newUi()) {
                 fun g(a: Int, b: Int) = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(a, b)).apply { cornerRadius = dp(18).toFloat() }
-                val hi = ThemeMath.mix(Th.act, Th.accent, 0.55f)
+                val hi = if (uiStyle() == 2) Th.act else ThemeMath.mix(Th.act, Th.accent, 0.55f)
                 background = android.graphics.drawable.StateListDrawable().apply {
                     addState(intArrayOf(-android.R.attr.state_enabled), g(ThemeMath.mix(Th.act, Th.bg, 0.55f), ThemeMath.mix(hi, Th.bg, 0.55f)))
                     addState(intArrayOf(android.R.attr.state_pressed), g(ThemeMath.mix(Th.act, Th.bg, 0.3f), ThemeMath.mix(hi, Th.bg, 0.3f)))
@@ -590,7 +604,7 @@ class MainActivity : Activity() {
                 }
                 typeface = Typeface.create("sans-serif-medium", Typeface.BOLD); letterSpacing = 0.08f; stateListAnimator = null; elevation = 0f
             }
-            if (newUi()) post { animate().scaleX(1.025f).scaleY(1.025f).setDuration(1400).withEndAction(object : Runnable { var up = false
+            if (aurora()) post { animate().scaleX(1.025f).scaleY(1.025f).setDuration(1400).withEndAction(object : Runnable { var up = false
                 override fun run() { up = !up; val v = if (up) 1f else 1.025f; animate().scaleX(v).scaleY(v).setDuration(1400).withEndAction(this).start() } }).start() }
             setOnClickListener { start() }
         }
@@ -667,7 +681,7 @@ class MainActivity : Activity() {
         item("Онлайн по LAN", "Online over LAN", PixelIcon.I_LAN to PixelIcon.MENU_PAL) { openPage(tr("Онлайн по LAN", "Online over LAN"), netPage()) }
         ghIdx = menuEntries.size
         ghItem = item("Соцсети", "Social", PixelIcon.I_CHAT to PixelIcon.MENU_PAL) { openPage(tr("Соцсети", "Social"), socialPage()) }
-        if (!compact() || !navBottom()) item("Язык", "Language", PixelIcon.I_GLOBE to PixelIcon.MENU_PAL, if (lang() == "zh") "中文" else lang().uppercase()) { chooseLanguage() }
+        if (!compact()) item("Язык", "Language", PixelIcon.I_GLOBE to PixelIcon.MENU_PAL, if (lang() == "zh") "中文" else lang().uppercase()) { chooseLanguage() }
         drawer.addView(View(this).apply { setBackgroundColor(Th.line) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)))
         drawer.addView(TextView(this).apply {
             text = tr("Пользовательское соглашение", "User agreement"); textSize = 13f; setTextColor(Th.dim)
@@ -685,9 +699,9 @@ class MainActivity : Activity() {
         if (navBottom()) {
             // нижняя панель только с иконками (как в мессенджерах); боковое меню не используется
             hamb.visibility = View.GONE; drawer.visibility = View.GONE; scrim.visibility = View.GONE
-            val nav = FxLinear(this).apply { orientation = LinearLayout.HORIZONTAL; if (newUi()) background = GradientDrawable().apply { setColor(Th.bar); setStroke(dp(1), Th.line); cornerRadius = dp(26).toFloat() } else setBackgroundColor(Th.bar) }
+            val nav = FxLinear(this).apply { orientation = LinearLayout.HORIZONTAL; if (newUi()) background = if (glass()) GlassDrawable(Th.bar, dp(26).toFloat(), dp(1).toFloat(), Th.light) else GradientDrawable().apply { setColor(Th.bar); setStroke(dp(1), Th.line); cornerRadius = dp(26).toFloat() } else setBackgroundColor(Th.bar) }
             menuEntries.forEachIndexed { i, e ->
-                val cell = FrameLayout(this).apply { isClickable = true; background = selT(Th.bar); setOnClickListener { e.third() } }
+                val cell = FrameLayout(this).apply { isClickable = true; background = selT(Th.bar); setOnClickListener { if (pageOpen && curTab == i) closePage() else { e.third(); curTab = i } } }
                 cell.contentDescription = e.first
                 cell.addView(menuIcon(e.second, cell), FrameLayout.LayoutParams(dp(26), dp(26), Gravity.CENTER))
                 if (i == ghIdx) ghTab = cell
@@ -736,21 +750,19 @@ class MainActivity : Activity() {
         // горизонтальный вид: слева скин, справа меню (нижнее) и кнопки; при боковом меню оно стоит слева, а скин и кнопки справа
         if (land) {
             fun lp(w: Int, h: Int, wt: Float = 0f) = LinearLayout.LayoutParams(w, h, wt)
-            val nu = newUi()
-            fun LinearLayout.LayoutParams.mg(s: Int, t: Int, e: Int, b: Int): LinearLayout.LayoutParams { if (nu) { marginStart = dp(s); topMargin = dp(t); marginEnd = dp(e); bottomMargin = dp(b) }; return this }
             val MP = ViewGroup.LayoutParams.MATCH_PARENT; val WC = ViewGroup.LayoutParams.WRAP_CONTENT
             root.removeView(skinBox); root.removeView(logPanel); root.removeView(progress); root.removeView(vrow); root.removeView(playBtn)
             navBoxRef?.let { root.removeView(it) }
             val main = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
             val right = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
             if (navBoxRef != null) {
-                main.addView(skinBox, lp(0, MP, 1f).mg(12, 8, 6, 8))
-                right.addView(navBoxRef, if (nu) lp(MP, dp(56)).mg(6, 8, 12, 4) else lp(MP, dp(57)))
+                main.addView(skinBox, lp(0, MP, 1f))
+                right.addView(navBoxRef, lp(MP, dp(57)))
                 val mid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(14), 0, dp(14), 0) }
                 mid.addView(vrow, lp(MP, dp(52)))
-                mid.addView(progress, lp(MP, dp(6)).apply { topMargin = dp(10) })
-                mid.addView(playBtn, lp(MP, dp(if (nu) 64 else 68)).apply { topMargin = dp(10) })
+                mid.addView(playBtn, lp(MP, dp(68)).apply { topMargin = dp(10) })
                 right.addView(mid, lp(MP, 0, 1f))
+                right.addView(progress, lp(MP, dp(6)))
                 right.addView(logPanel, lp(MP, WC))
                 main.addView(right, lp(0, MP, 1f))
             } else {
@@ -758,11 +770,11 @@ class MainActivity : Activity() {
                 hamb.visibility = View.GONE
                 drawer.translationX = 0f
                 main.addView(ScrollView(this).apply { addView(drawer, ViewGroup.LayoutParams(MP, WC)) }, lp(dp(250), MP))
-                right.addView(skinBox, lp(MP, 0, 1f).mg(8, 8, 12, 6))
+                right.addView(skinBox, lp(MP, 0, 1f))
                 right.addView(logPanel, lp(MP, WC))
+                right.addView(progress, lp(MP, dp(6)))
                 right.addView(vrow, lp(MP, dp(52)))
-                right.addView(progress, lp(MP, dp(6)).apply { topMargin = dp(6) })
-                right.addView(playBtn, lp(MP, dp(64)).mg(12, 6, 12, 10))
+                right.addView(playBtn, lp(MP, dp(64)))
                 main.addView(right, lp(0, MP, 1f))
             }
             root.addView(main, lp(MP, 0, 1f))
@@ -804,13 +816,15 @@ class MainActivity : Activity() {
     }
 
     internal fun openPage(title: String, content: View, animate: Boolean = true) {
+        curTab = -1
         pageLayer.removeAllViews()
         val pageWrap = FxFrame(this).apply { setBackgroundColor(Th.bg); isClickable = true }
-        if (newUi()) pageWrap.addView(AuroraView(this), FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        bgLayer()?.let { pageWrap.addView(it, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)) }
         val page = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val head = FrameLayout(this).apply { setBackgroundColor(if (newUi()) Color.TRANSPARENT else Th.bar) }
         if (newUi()) {
-            head.addView(ChevronView(this, Th.accent).apply {
+            head.addView(TextView(this).apply {
+                text = "‹"; textSize = 26f; setTextColor(Th.accent); gravity = Gravity.CENTER; includeFontPadding = false
                 background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Th.chip); setStroke(dp(1), (Th.accent and 0xFFFFFF) or 0x55000000) }
                 setOnClickListener { closePage() }
             }, FrameLayout.LayoutParams(dp(40), dp(40), Gravity.START or Gravity.CENTER_VERTICAL).apply { marginStart = dp(14) })
@@ -819,7 +833,7 @@ class MainActivity : Activity() {
             }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(56), Gravity.START).apply { marginStart = dp(68) })
         } else {
             head.addView(TextView(this).apply {
-                text = "‹"; textSize = 34f; setTextColor(Th.accent); gravity = Gravity.CENTER; includeFontPadding = false
+                text = "‹"; textSize = 34f; setTextColor(Th.accent); gravity = Gravity.CENTER
                 setOnClickListener { closePage() }
             }, FrameLayout.LayoutParams(dp(56), dp(56), Gravity.START))
             head.addView(TextView(this).apply {
@@ -834,14 +848,34 @@ class MainActivity : Activity() {
         pageOpen = true
         val h = rootFrame.height.toFloat().coerceAtLeast(resources.displayMetrics.heightPixels.toFloat())
         if (animate) {
+            // страница стоит за экраном, пока строится и измеряется первый кадр; выезд начинается уже после него, без рывков
             pageWrap.translationY = h
-            pageWrap.animate().translationY(0f).setDuration(320).setInterpolator(android.view.animation.DecelerateInterpolator()).start()
+            pageWrap.viewTreeObserver.addOnPreDrawListener(object : android.view.ViewTreeObserver.OnPreDrawListener {
+                override fun onPreDraw(): Boolean {
+                    pageWrap.viewTreeObserver.removeOnPreDrawListener(this)
+                    pageWrap.postOnAnimation {
+                        pageWrap.animate().translationY(0f).setDuration(320).setInterpolator(android.view.animation.DecelerateInterpolator()).start()
+                    }
+                    return true
+                }
+            })
         }
+    }
+
+    /** Тяжёлую страницу строим после выезда окна, иначе анимация замирает на время построения (~0.5 с). */
+    internal fun openPageLazy(title: String, build: () -> View) {
+        val holder = FrameLayout(this)
+        openPage(title, holder)
+        holder.postDelayed({
+            if (pageOpen && holder.isAttachedToWindow && holder.childCount == 0)
+                holder.addView(build(), FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        }, 340)
     }
 
     private fun closePage() {
         if (!pageOpen) return
         pageOpen = false
+        curTab = -1
         catBuild = null
         accountSkin = null
         val page = pageLayer.getChildAt(0) ?: return
@@ -849,13 +883,8 @@ class MainActivity : Activity() {
             .withEndAction { pageLayer.removeAllViews(); pageLayer.visibility = View.GONE }.start()
     }
 
-    @Volatile private var resumedNow = false
-    internal fun isResumedNow() = resumedNow
-    override fun onPause() { resumedNow = false; super.onPause() }
-
     override fun onResume() {
         super.onResume()
-        resumedNow = true
         handleAuthIntent(intent)
         checkLastCrash()
         if (prefs.getBoolean("worldBackup", true)) {
@@ -866,7 +895,7 @@ class MainActivity : Activity() {
     }
 
     /** Подбирает у мода-«требователя» (например, Sodium) более старую версию, совместимую с уже стоящим модом (Iris), и заменяет файл. Возвращает описание или null. */
-    internal fun downgradeToMatch(breakerId: String, targetId: String, targetFile: File, gd: File): String? {
+    private fun downgradeToMatch(breakerId: String, targetId: String, targetFile: File, gd: File): String? {
         val oldBreaker = CrashDoctor.enabledMods(gd).firstOrNull { it.id == breakerId } ?: return null
         val ld = loaderOfProfile(selectedProfile())
         val g = "?game_versions=" + java.net.URLEncoder.encode("[\"${curBase()}\"]", "UTF-8") + "&loaders=" + java.net.URLEncoder.encode(JSONArray(loaderCats(ld)).toString(), "UTF-8")
@@ -890,8 +919,43 @@ class MainActivity : Activity() {
         return null
     }
 
+    /**
+     * Fabric: «Mod X requires any 0.9.x version of mod Y, but only the wrong version is present».
+     * Ставит версию Y, подходящую под условие. Если такой версии под вашу игру нет, отключает мод X, который её требует.
+     */
+    private fun replaceByRule(rep: CrashDoctor.Report, depId: String, pred: String, requirerId: String): String? {
+        val old = rep.mods.firstOrNull { it.id == depId } ?: return null
+        val ld = loaderOfProfile(selectedProfile())
+        val g = "?game_versions=" + java.net.URLEncoder.encode("[\"${curBase()}\"]", "UTF-8") + "&loaders=" + java.net.URLEncoder.encode(JSONArray(loaderCats(ld)).toString(), "UTF-8")
+        val vers = try { JSONArray(apiGet("/project/$depId/version$g")) } catch (_: Throwable) { return null }
+        for (i in 0 until minOf(vers.length(), 40)) {
+            val vo = vers.getJSONObject(i)
+            // номер версии в Modrinth бывает «0.9.0+mc26.1.2» или «mc26.1.2-0.9.0-fabric»: подходит, если условию отвечает любая числовая часть
+            val vn = vo.optString("version_number")
+            if (!(CrashDoctor.satisfies(vn, pred) || Regex("\\d+(?:\\.\\d+)+").findAll(vn).any { CrashDoctor.satisfies(it.value, pred) })) continue
+            val files = vo.getJSONArray("files")
+            if (files.length() == 0) continue
+            var f = files.getJSONObject(0)
+            for (k in 0 until files.length()) if (files.getJSONObject(k).optBoolean("primary")) f = files.getJSONObject(k)
+            if (f.getString("filename") == old.file.name) continue
+            val tmp = File(cacheDir, "rule_$i.jar")
+            try {
+                if (!download(f.getString("url"), tmp, f.optJSONObject("hashes")?.optString("sha1")?.ifEmpty { null })) continue
+                val dest = File(old.file.parentFile, f.getString("filename"))
+                val oldName = old.file.name
+                old.file.delete()
+                tmp.copyTo(dest, overwrite = true)
+                return old.name + ": " + oldName + " → " + dest.name + " (" + tr("нужна версия $pred", "required version $pred") + ")"
+            } finally { tmp.delete() }
+        }
+        val req = rep.mods.firstOrNull { it.id == requirerId } ?: return null
+        val off = CrashDoctor.disable(rep, listOf(req))
+        return if (off.isEmpty()) null
+        else tr("Отключён: ", "Disabled: ") + off.joinToString(", ") + tr(" (для вашей игры нет ${old.name} версии $pred)", " (no ${old.name} $pred exists for your game version)")
+    }
+
     /** Докачивает недостающие моды-зависимости с Modrinth под текущую версию и загрузчик. Вызывается в фоновом потоке. Возвращает (установлено, не удалось). */
-    internal fun installMissingDeps(ids: List<String>, gd: File): Pair<List<String>, List<String>> {
+    private fun installMissingDeps(ids: List<String>, gd: File): Pair<List<String>, List<String>> {
         val ok = ArrayList<String>(); val bad = ArrayList<String>()
         val ld = loaderOfProfile(selectedProfile())
         for (id in ids.distinct()) {
@@ -1013,9 +1077,7 @@ class MainActivity : Activity() {
                     if (badDeps.isNotEmpty()) m.append(tr("Не удалось найти под вашу версию:\n", "Not found for your version:\n")).append(badDeps.joinToString("\n") { "• $it" }).append("\n\n")
                     if (m.isEmpty()) m.append(tr("Нечего исправлять автоматически.\n\n", "Nothing to fix automatically.\n\n"))
                     m.append(tr("Отключённые файлы переименованы в .disabled, их можно вернуть в разделе «Вручную». Запустите игру снова.", "Disabled files were renamed to .disabled and can be restored via “Manually”. Launch the game again."))
-                    MobDialog(this).setTitle(tr("Готово", "Done")).setMessage(m.toString())
-                        .setPositiveButton(tr("Проверить запуском", "Test launch")) { _, _ -> autoFixStart() }
-                        .setNegativeButton("OK", null).show()
+                    MobDialog(this).setTitle(tr("Готово", "Done")).setMessage(m.toString()).setPositiveButton("OK", null).show()
                 }
             }.start()
         }
@@ -1116,7 +1178,7 @@ class MainActivity : Activity() {
         return col
     }
 
-    private fun chipRow(labels: List<String>, selected: Int, perRow: Int = 4, onPick: (Int) -> Unit): LinearLayout {
+    private fun chipRow(labels: List<String>, selected: Int, perRow: Int = 4, fill: Boolean = false, onPick: (Int) -> Unit): LinearLayout {
         // больше 4 кнопок переносятся на вторую строку, чтобы не уезжать за край экрана
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val views = ArrayList<TextView>()
@@ -1124,13 +1186,13 @@ class MainActivity : Activity() {
         var row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         box.addView(row)
         labels.forEachIndexed { i, l ->
-            if (i > 0 && i % perRow == 0) { row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }; box.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) }) }
+            if (i > 0 && i % perRow == 0) { row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }; box.addView(row, LinearLayout.LayoutParams(if (fill) ViewGroup.LayoutParams.MATCH_PARENT else ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) }) }
             val t = TextView(this).apply {
                 text = l; textSize = 14f; setTextColor(Th.chipText); gravity = Gravity.CENTER; setPadding(dp(14), dp(10), dp(14), dp(10))
                 setOnClickListener { paint(i); onPick(i) }
             }
             views.add(t)
-            if (perRow >= labels.size) { t.setPadding(dp(4), dp(10), dp(4), dp(10)); row.addView(t, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = if (i < labels.size - 1) dp(6) else 0 }) }
+            if (perRow >= labels.size || fill) { t.setPadding(dp(4), dp(10), dp(4), dp(10)); row.addView(t, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = if (i % perRow < perRow - 1 && i < labels.size - 1) dp(6) else 0 }) }
             else row.addView(t, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(8) })
         }
         paint(selected)
@@ -1183,7 +1245,7 @@ class MainActivity : Activity() {
                 .put("bedrock", prefs.getBoolean("bedrock", false))
                 .put("hideSys", prefs.getBoolean("hideSys", false))
                 .put("fps", prefs.getInt("fps", 0))
-                .put("fullscreen", prefs.getBoolean("fullscreen", false)).toString())
+                .put("fullscreen", prefs.getBoolean("fullscreen", true)).toString())
         } catch (_: Exception) {}
     }
 
@@ -1268,8 +1330,8 @@ class MainActivity : Activity() {
             }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46)).apply { topMargin = dp(8) })
         }
         col.addView(TextView(this).apply { text = tr("Новый интерфейс (тест)", "New interface (test)"); setTextColor(Th.text); setPadding(0, dp(16), 0, dp(6)) })
-        col.addView(chipRow(listOf(tr("Классический", "Classic"), tr("Новый", "New")), if (newUi()) 1 else 0) { i ->
-            prefs.edit().putBoolean("newUi", i == 1).apply()
+        col.addView(chipRow(listOf(tr("Классический", "Classic"), tr("Новый", "New"), tr("Минимал", "Minimal"), tr("Стекло", "Glass")), uiStyle(), 2, true) { i ->
+            prefs.edit().putInt("uiStyle", i).putBoolean("newUi", i >= 1).apply()
             recreate()
         })
         col.addView(note(tr("Скруглённые карточки, плавающая нижняя панель и градиентная кнопка «Играть». Работает со всеми темами, включая свои.", "Rounded cards, a floating bottom bar and a gradient Play button. Works with every theme, including custom ones.")))
@@ -1304,6 +1366,14 @@ class MainActivity : Activity() {
         })
         col.addView(note(tr("Перед запуском Fabric или Forge лаунчер подбирает скачанным из каталога модам файлы под вашу версию игры и загрузчик, докачивает обязательные зависимости и предупреждает, если чего-то не хватает. Моды другого загрузчика отключаются всегда (папка mods-disabled), это не зависит от переключателя.",
             "Before a Fabric or Forge launch, the launcher picks files for mods downloaded from the catalog that match your game version and loader, downloads required dependencies and warns about anything missing. Mods for another loader are always disabled (mods-disabled folder), regardless of this switch.")))
+        if (BuildConfig.LABS) {
+            col.addView(TextView(this).apply { text = tr("Отдельная папка для каждой версии", "Separate game folder per version"); setTextColor(Th.text); setPadding(0, dp(16), 0, dp(6)) })
+            col.addView(chipRow(listOf(tr("Выкл", "Off"), tr("Вкл", "On")), if (prefs.getBoolean("splitGameDirs", false)) 1 else 0) { i ->
+                prefs.edit().putBoolean("splitGameDirs", i == 1).apply()
+            })
+            col.addView(note(tr("Вкл: у каждой версии (и у каждого загрузчика) свои миры, моды и настройки, новые версии не портят старые. Выкл: версии 1.13 и новее делят одну общую папку, как раньше. Версии до 1.13 всегда идут в своих папках. Уже созданные миры и моды остаются в общей папке и в новую не переносятся. Сборки не затрагиваются.",
+                "On: every version (and loader) gets its own worlds, mods and settings, so newer versions cannot break older ones. Off: versions 1.13 and newer share one folder, as before. Versions before 1.13 always use their own folders. Existing worlds and mods stay in the shared folder and are not moved. Builds are not affected.")))
+        }
         col = colS
         col.addView(TextView(this).apply { text = tr("Резервные копии миров", "World backups"); setTextColor(Th.text); setPadding(0, dp(16), 0, dp(6)) })
         col.addView(chipRow(listOf(tr("Выкл", "Off"), tr("Вкл", "On")), if (prefs.getBoolean("worldBackup", true)) 1 else 0) { i ->
@@ -1323,9 +1393,10 @@ class MainActivity : Activity() {
         col = colS
         col.addView(Button(this).apply {
             text = tr("Открыть папку игры", "Open game folder"); isAllCaps = false; setTextColor(Th.chipText); background = sel(Th.chip)
-            setOnClickListener { openGameFolder() }
+            setOnClickListener { if (BuildConfig.LABS && prefs.getInt("fileMgr", 0) == 1) openBuiltinExplorer(curGameDir().apply { mkdirs() }) else openGameFolder() }
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46)).apply { topMargin = dp(14) })
-        col.addView(note(tr("Откроется «Мои файлы» (Samsung) или стандартный проводник. Путь также скопирован в буфер.", "Opens My Files (Samsung) or the system file manager. The path is also copied.")))
+        if (BuildConfig.LABS) col.addView(chipRow(listOf(tr("Системный проводник", "System file manager"), tr("Встроенный проводник", "Built-in explorer")), prefs.getInt("fileMgr", 0), 2) { i -> prefs.edit().putInt("fileMgr", i).apply() })
+        col.addView(note((if (BuildConfig.LABS) tr("Системный проводник или встроенный (если системный не видит папку: краш-репорты, логи). Путь копируется в буфер.", "System file manager or the built-in one (if the system one cannot see the folder: crash reports, logs). The path is copied.") else tr("Откроется «Мои файлы» (Samsung) или стандартный проводник. Путь также скопирован в буфер.", "Opens My Files (Samsung) or the system file manager. The path is also copied."))))
         col.addView(Button(this).apply {
             text = tr("Импорт файлов из памяти телефона", "Import files from phone storage"); isAllCaps = false; setTextColor(Th.chipText); background = sel(Th.chip)
             setOnClickListener { importFiles() }
@@ -1393,7 +1464,7 @@ class MainActivity : Activity() {
         col.addView(note(tr("Мипмапы — уменьшенные копии текстур. На слабых видеочипах их загрузка сильно роняет FPS в мире. «Авто» подбирает ступень по видеочипу: мощные — 4, послабее — 3, затем 2, 1 и 0 для самых слабых (на Adreno 618 из A52 нужен 0). Подбор ставится один раз, потом ваш выбор в самой игре сохраняется. Число: ставится при каждом запуске. Применяется при следующем запуске.",
             "Mipmaps are smaller copies of textures. On weak GPUs uploading them can crush FPS in the world. Auto picks a step from the GPU: strong chips 4, weaker 3, then 2, 1 and 0 for the weakest (the Adreno 618 in the Galaxy A52 needs 0). The pick is applied once, then your in-game choice is kept. A number is applied on every launch. Applied on next launch.")))
         col.addView(TextView(this).apply { text = tr("Полноэкранный режим", "Full screen mode"); setTextColor(Th.text); setPadding(0, dp(18), 0, dp(6)) })
-        col.addView(chipRow(listOf(tr("Выкл", "Off"), tr("Вкл", "On")), if (prefs.getBoolean("fullscreen", false)) 1 else 0) { i ->
+        col.addView(chipRow(listOf(tr("Выкл", "Off"), tr("Вкл", "On")), if (prefs.getBoolean("fullscreen", true)) 1 else 0) { i ->
             prefs.edit().putBoolean("fullscreen", i == 1).apply(); writeGameSettings()
         })
         col.addView(note(tr("Игра рисуется и под вырезом фронтальной камеры. Если появится серая полоса — выключите.", "The game draws under the front camera cutout. If a grey bar appears, turn it off.")))
@@ -1446,8 +1517,8 @@ class MainActivity : Activity() {
         if (modern) col = colL                  // новый интерфейс: «Лаунчер»
         col.addView(TextView(this).apply { text = tr("Скачивание модов", "Mod downloads"); setTextColor(Th.text); setPadding(0, dp(14), 0, dp(6)) })
         col.addView(chipRow(listOf(tr("Авто", "Auto"), tr("Вручную", "Manual")), if (prefs.getBoolean("modDlManual", false)) 1 else 0) { i -> prefs.edit().putBoolean("modDlManual", i == 1).apply() })
-        col.addView(note(tr("Авто: лаунчер сам берёт свежую версию под вашу игру и загрузчик и докачивает обязательные зависимости. Вручную: при скачивании открывается список версий мода (совместимые отмечены ✓), вы выбираете нужную и видите зависимости. Переключатель есть и в фильтрах каталога.",
-            "Auto: the launcher picks the latest version for your game and loader and downloads required dependencies. Manual: a list of the mod's versions opens when you download (compatible ones marked ✓) and you pick the one you need.")))
+        col.addView(note(tr("Авто: лаунчер сам берёт свежую версию под вашу игру и загрузчик. Вручную: при скачивании открывается список версий мода (совместимые отмечены ✓), вы выбираете нужную.",
+            "Auto: the launcher picks the latest version for your game and loader. Manual: a list of the mod's versions opens when you download (compatible ones marked ✓) and you pick the one you need.")))
         if (modern) col = colC                  // новый интерфейс: «Управление»
         col.addView(TextView(this).apply { text = tr("Скрыть системные кнопки в игре", "Hide system buttons in game"); setTextColor(Th.text); setPadding(0, dp(14), 0, dp(6)) })
         col.addView(chipRow(listOf(tr("Выкл", "Off"), tr("Вкл", "On")), if (prefs.getBoolean("hideSys", false)) 1 else 0) { i ->
@@ -1611,8 +1682,7 @@ class MainActivity : Activity() {
         }
         box.addView(topTabs(listOf(tr("Версии", "Versions"), tr("Каталог", "Catalog"), tr("Сборки", "Builds")), start) { show(it) })
         box.addView(holder, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
-        // тяжёлые страницы строим после анимации открытия, иначе она рывками
-        holder.postDelayed({ show(start) }, 340)
+        show(start)
         return box
     }
 
@@ -2254,10 +2324,6 @@ class MainActivity : Activity() {
                 tr("Скрывает в результатах то, что уже скачано.", "Hides items you have already downloaded."), hideDl) { v ->
                 hideDl = v; prefs.edit().putBoolean("catHideDl", v).apply(); refreshFilt(); search()
             }
-            chip(tr("Автоскачивание нужной версии", "Auto-pick the right version"),
-                tr("Включено: лаунчер сам берёт подходящую версию и сразу докачивает обязательные зависимости. Выключено: вы выбираете файл вручную и перед скачиванием видите зависимости. Это та же настройка, что «Скачивание модов» в настройках.",
-                    "On: the launcher picks the right version and downloads required dependencies automatically. Off: you pick the file manually and see the dependencies before downloading. This is the same setting as “Mod downloads” in Settings."),
-                !prefs.getBoolean("modDlManual", false)) { v -> prefs.edit().putBoolean("modDlManual", !v).apply() }
             MobDialog(this).setTitle(tr("Фильтры", "Filters")).setView(pane)
                 .setPositiveButton(tr("Готово", "Done"), null).show()
         }
@@ -2348,7 +2414,7 @@ class MainActivity : Activity() {
                     }
                     MobDialog(this)
                         .setTitle(title + "\n" + tr("выберите файл (на свой риск)", "pick a file (at your own risk)"))
-                        .setItems(items.toTypedArray()) { _, i -> mrAskDeps(sorted[i], type) { w -> downloadVersion(id, type, title, sorted[i], onDone, w) } }
+                        .setItems(items.toTypedArray()) { _, i -> downloadVersion(id, type, title, sorted[i], onDone) }
                         .setNegativeButton(tr("Отмена", "Cancel"), null).show()
                 }
             } catch (e: Throwable) {
@@ -2357,12 +2423,11 @@ class MainActivity : Activity() {
         }.start()
     }
 
-    private fun downloadVersion(id: String, type: String, title: String, v: JSONObject, onDone: () -> Unit, withDeps: Boolean = false) {
+    private fun downloadVersion(id: String, type: String, title: String, v: JSONObject, onDone: () -> Unit) {
         Toast.makeText(this, tr("Скачивание…", "Downloading…"), Toast.LENGTH_SHORT).show()
         Thread {
             var res = ""
             var dl: File? = null
-            var depsN = 0
             try {
                 val files = v.getJSONArray("files")
                 var f = files.getJSONObject(0)
@@ -2376,12 +2441,10 @@ class MainActivity : Activity() {
                 val gvs = v.optJSONArray("game_versions"); var gv = curBase()
                 if (gvs != null && gvs.length() > 0) { var has = false; for (k in 0 until gvs.length()) if (gvs.getString(k) == gv) has = true; if (!has) gv = gvs.getString(gvs.length() - 1) }
                 idxSave(idx().apply { put(id, JSONObject().put("t", type).put("f", f.getString("filename")).put("n", title).put("l", ld).put("v", gv)) })
-                if (withDeps && type == "mod") depsN = mrInstallDeps(v, ld.ifEmpty { null })
                 res = "ok"
             } catch (e: Throwable) { res = e.message ?: e.toString() }
             runOnUiThread {
                 if (res == "ok") {
-                    if (depsN > 0) Toast.makeText(this, tr("Докачано зависимостей: $depsN", "Dependencies downloaded: $depsN"), Toast.LENGTH_LONG).show()
                     if (type == "datapack") dl?.let { offerDatapackWorld(it) }
                     Toast.makeText(this, tr("Скачано: $title. Версия может не подойти к вашей игре.", "Downloaded: $title. The version may not fit your game."), Toast.LENGTH_LONG).show()
                     onDone()
@@ -2401,6 +2464,14 @@ class MainActivity : Activity() {
         fun btn(t: String, bg: Int, fg: Int = Th.chipText, onClick: () -> Unit) = Button(this).apply {
             text = t; isAllCaps = false; setTextColor(fg); background = sel(bg); setOnClickListener { onClick() }
         }
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        skin.slim = prefs.getBoolean("slim", false)
+        fun offlineTab(col: LinearLayout) {
+            if (false) col.addView(TextView(this).apply {
+                text = tr("Сейчас игра запускается с аккаунтом ${if (msOn()) "Microsoft" else "Ely.by"}. Чтобы играть офлайн, выйдите из него на своей вкладке.",
+                    "The game currently launches with your ${if (msOn()) "Microsoft" else "Ely.by"} account. Sign out on its tab to play offline.")
+                textSize = 13f; setTextColor(Th.dim); setPadding(0, dp(8), 0, dp(4))
+            })
         skin.slim = prefs.getBoolean("slim", false)
         val modelRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
         val modelBtns = ArrayList<TextView>()
@@ -2463,7 +2534,9 @@ class MainActivity : Activity() {
                 Toast.makeText(this, tr("Ник сохранён", "Nickname saved"), Toast.LENGTH_SHORT).show()
             }
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
-        if (elyOn()) {
+        }
+        fun elyTab(col: LinearLayout) {
+        if (elyIn()) {
             col.addView(TextView(this).apply {
                 text = tr("Ely.by: ", "Ely.by: ") + nickName(); textSize = 15f; setTextColor(Th.accent); setPadding(0, dp(24), 0, dp(4))
             })
@@ -2471,15 +2544,23 @@ class MainActivity : Activity() {
                 text = tr("Выйти", "Sign out"); isAllCaps = false; setTextColor(0xFFFF6B6B.toInt()); background = sel(0xFF4A0D0D.toInt())
                 setOnClickListener { elyLogout(true); nickText.text = nickName(); openPage(tr("Аккаунт", "Account"), accountPage()) }
             }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44)).apply { topMargin = dp(4) })
+            col.addView(btn(tr("Скачать мой скин с Ely.by", "Get my skin from Ely.by"), Th.chip) { importSkin("ely", nickName()) },
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44)).apply { topMargin = dp(12) })
+            col.addView(btn(tr("Сменить скин на сайте ely.by", "Change skin on ely.by"), Th.chip) {
+                try { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://ely.by/skins"))) } catch (_: Exception) {}
+            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44)).apply { topMargin = dp(8) })
         } else {
+            col.addView(TextView(this).apply { text = tr("Войдите, чтобы играть под аккаунтом Ely.by и видеть свой скин.", "Sign in to play with your Ely.by account and see your skin."); textSize = 13f; setTextColor(Th.dim); setPadding(0, dp(16), 0, 0) })
             col.addView(btn(tr("Войти через Ely.by", "Sign in with Ely.by"), Th.chip) {
                 elyDialog { openPage(tr("Аккаунт", "Account"), accountPage()) }
-            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44)).apply { topMargin = dp(24) })
+            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44)).apply { topMargin = dp(12) })
         }
+        }
+        fun msTab(col: LinearLayout) {
         // кнопка Microsoft по их правилам: белый фон, рамка, логотип слева
         val ms = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER; setPadding(dp(12), 0, dp(12), 0)
-            background = android.graphics.drawable.GradientDrawable().apply { setColor(Color.WHITE); setStroke(dp(1), 0xFF8C8C8C.toInt()); if (newUi()) cornerRadius = dp(14).toFloat() }
+            background = android.graphics.drawable.GradientDrawable().apply { setColor(Color.WHITE); setStroke(dp(1), 0xFF8C8C8C.toInt()) }
             isClickable = true
             alpha = if (MS_APPROVED) 1f else 0.55f
             setOnClickListener {
@@ -2492,8 +2573,18 @@ class MainActivity : Activity() {
         }
         ms.addView(MsLogoView(this), LinearLayout.LayoutParams(dp(21), dp(21)))
         ms.addView(TextView(this).apply { text = tr("Войти через Microsoft", "Sign in with Microsoft"); textSize = 15f; setTextColor(0xFF5E5E5E.toInt()); setPadding(dp(12), 0, 0, 0) })
-        col.addView(ms, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44)).apply { topMargin = dp(12) })
-        if (msOn()) {
+        col.addView(ms, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44)).apply { topMargin = dp(16) })
+        if (msIn()) {
+            col.addView(btn(tr("Загрузить скин в аккаунт Microsoft (PNG)", "Upload skin to Microsoft account (PNG)"), Th.chip) {
+                startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/png"), 79)
+            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44)).apply { topMargin = dp(12) })
+            col.addView(btn(tr("Сбросить скин аккаунта", "Reset account skin"), Th.chip2) {
+                Thread {
+                    val err = msResetSkin()
+                    runOnUiThread { Toast.makeText(this, if (err == null) tr("Скин сброшен", "Skin reset") else tr("Не удалось: ", "Failed: ") + err, Toast.LENGTH_LONG).show() }
+                    if (err == null) { try { importSkinNow("mojang", nickName(), true) } catch (_: Exception) {} }
+                }.start()
+            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44)).apply { topMargin = dp(8) })
             ms.visibility = View.GONE
             col.addView(TextView(this).apply {
                 text = "Microsoft: " + nickName(); textSize = 15f; setTextColor(Th.accent); setPadding(0, dp(24), 0, dp(4))
@@ -2503,6 +2594,16 @@ class MainActivity : Activity() {
                 setOnClickListener { msLogout(true); nickText.text = nickName(); openPage(tr("Аккаунт", "Account"), accountPage()) }
             }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44)).apply { topMargin = dp(4) })
         }
+        }
+        val mode0 = accMode()
+        fun fill(m: Int) { box.removeAllViews(); when (m) { 0 -> offlineTab(box); 1 -> elyTab(box); else -> msTab(box) } }
+        col.addView(chipRow(listOf(tr("Офлайн", "Offline"), "Ely.by", "Microsoft"), mode0, 3) { m ->
+            if (m == 0 || (m == 1 && elyIn()) || (m == 2 && msIn())) { prefs.edit().putInt("acc_mode", m).apply(); nickText.text = nickName() }
+            fill(m)
+        },
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10) })
+        col.addView(box)
+        fill(mode0)
         col.addView(TextView(this).apply {
             text = tr("Скин применяется и в игре: лаунчер подставляет его как стандартный скин (ресурспак Mobilix-skin). Ширина рук в игре зависит от UUID игрока.",
                 "The skin is also applied in-game as the default skin (Mobilix-skin resource pack). Arm width in-game depends on the player UUID.")
@@ -2579,7 +2680,7 @@ class MainActivity : Activity() {
         }
         // свой аккаунт Microsoft: профиль по токену, без кэша и ограничений публичных серверов (обновляется сразу)
         val mojangAuth = "Mojang (аккаунт)" to {
-            if (!msOn() || !msEnsureSession()) throw RuntimeException("нет входа Microsoft")
+            if (!msIn() || !msEnsureSession()) throw RuntimeException("нет входа Microsoft")
             val (c, t) = getBearer("https://api.minecraftservices.com/minecraft/profile", prefs.getString("ms_token", "") ?: "")
             if (c !in 200..299) throw RuntimeException("профиль: HTTP $c")
             val skins = JSONObject(t).getJSONArray("skins")
@@ -2663,6 +2764,21 @@ class MainActivity : Activity() {
             if (list.isNotEmpty()) importUris(list)
             return
         }
+        if (requestCode == 79 && resultCode == RESULT_OK && data?.data != null) {
+            try {
+                val bytes = contentResolver.openInputStream(data.data!!)!!.use { it.readBytes() }
+                val bmp = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                if (bmp == null || bmp.width != 64 || bmp.height != 64) { Toast.makeText(this, tr("Нужен скин PNG 64×64", "Need a 64×64 PNG skin"), Toast.LENGTH_LONG).show(); return }
+                Toast.makeText(this, tr("Загрузка скина в аккаунт…", "Uploading skin…"), Toast.LENGTH_SHORT).show()
+                val slim = prefs.getBoolean("slim", false)
+                Thread {
+                    val err = msUploadSkin(bytes, slim)
+                    runOnUiThread { Toast.makeText(this, if (err == null) tr("Скин обновлён (на серверах может появиться не сразу)", "Skin updated (may take a moment on servers)") else tr("Не удалось: ", "Failed: ") + err, Toast.LENGTH_LONG).show() }
+                    if (err == null) { File(filesDir, "skin_custom.png").writeBytes(bytes); runOnUiThread { skinView.setSkin(bmp); accountSkin?.setSkin(bmp) } }
+                }.start()
+            } catch (e: Throwable) { Toast.makeText(this, "Ошибка: $e", Toast.LENGTH_LONG).show() }
+            return
+        }
         if (requestCode != 77 || resultCode != RESULT_OK) return
         val uri = data?.data ?: return
         try {
@@ -2692,18 +2808,19 @@ class MainActivity : Activity() {
         for (i in 0 until maxOf(x.size, y.size)) { r = x.getOrElse(i) { 0 }.compareTo(y.getOrElse(i) { 0 }); if (r != 0) break }
         r
     }
-    internal fun loaderOfProfile(p: String) = when {
+    private fun loaderOfProfile(p: String) = when {
         p.startsWith("neoforge-") -> "neoforge"; p.startsWith("quilt-loader-") -> "quilt"; p.contains("forge", true) -> "forge"; else -> "fabric"
     }
     /** Категории Modrinth для загрузчика: Quilt запускает и моды Fabric. */
     internal fun loaderCats(l: String) = if (l == "quilt") listOf("quilt", "fabric") else listOf(l)
-    internal fun kindLabel(kind: String, mc: String) = when (kind) { "fabric" -> "Fabric $mc"; "forge" -> "Forge $mc"; "quilt" -> "Quilt $mc"; "neoforge" -> "NeoForge $mc"; else -> mc }
+    internal fun kindLabel(kind: String, mc: String) = when (kind) { "corelix" -> "Corelix $mc"; "fabric" -> "Fabric $mc"; "forge" -> "Forge $mc"; "quilt" -> "Quilt $mc"; "neoforge" -> "NeoForge $mc"; else -> mc }
 
     /** Установленный профиль нужного типа для версии игры, либо null. */
     internal fun findProfile(kind: String, mc: String): String? {
         val ids = installedProfiles()
         return when (kind) {
             "vanilla" -> ids.firstOrNull { it == mc && File(dataRoot(), "versions/$it/$it.jar").exists() }
+            "corelix" -> ids.firstOrNull { it == corelixProfileId(mc) }
             "fabric" -> ids.firstOrNull { it.startsWith("fabric-loader-") && it.endsWith("-$mc") }
             "quilt" -> ids.firstOrNull { it.startsWith("quilt-loader-") && it.endsWith("-$mc") }
             "neoforge" -> ids.firstOrNull { it.startsWith("neoforge-") && (neoMc(it.removePrefix("neoforge-")) == mc) }
@@ -2716,7 +2833,7 @@ class MainActivity : Activity() {
     internal fun gameDirFor(profile: String): File {
         val base = try { JSONObject(File(dataRoot(), "versions/$profile/$profile.json").readText()).let { it.optString("inheritsFrom", "").ifEmpty { it.optString("jar", "") }.ifEmpty { profile } } } catch (_: Exception) { profile }
         val legacy = try { JSONObject(File(dataRoot(), "versions/$base/$base.json").readText()).optJSONObject("arguments") == null } catch (_: Exception) { false }
-        return File(dataRoot(), if (legacy) "game-$base" else "game")
+        return File(dataRoot(), gameFolderName(base, legacy, profile))
     }
     // ---------- загрузчик версий ----------
     private fun versionsPage(): View {
@@ -2735,6 +2852,7 @@ class MainActivity : Activity() {
         box.addView(sv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
 
         val vanilla = ArrayList<String>(); val fabric = ArrayList<String>(); val forge = ArrayList<String>()
+        val corelix = ArrayList<String>()   // отдельный загрузчик выше Vanilla
         val quilt = ArrayList<String>(); val neoforge = ArrayList<String>()
         var loader = "all"
         val root = getExternalFilesDir(null) ?: filesDir
@@ -2749,7 +2867,7 @@ class MainActivity : Activity() {
             val q = filter.text.toString().trim()
             fun section(name: String, items: List<String>, key: String) {
                 if (loader == "downloaded" || (loader != "all" && loader != key)) return
-                val f = items.filter { q.isEmpty() || it.contains(q) }
+                val f = items.filter { (q.isEmpty() || it.contains(q)) && !mcTooNew(it) }
                 if (f.isEmpty()) return
                 list.addView(TextView(this).apply { text = name; textSize = 20f; setTextColor(Th.accent); setPadding(0, dp(18), 0, dp(6)) })
                 list.addView(View(this).apply { setBackgroundColor(Th.act) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(2)))
@@ -2784,6 +2902,7 @@ class MainActivity : Activity() {
                     list.addView(View(this).apply { setBackgroundColor(Th.line2) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)))
                 }
             }
+            section("Corelix", corelix, "corelix")
             section("Vanilla", vanilla, "vanilla"); section("Fabric", fabric, "fabric"); section("Quilt", quilt, "quilt"); section("Forge", forge, "forge"); section("NeoForge", neoforge, "neoforge")
             if (loader == "all" || loader == "downloaded") {
                 val mine = installedProfiles().filter { q.isEmpty() || it.contains(q) || prettyProfile(it).contains(q) }
@@ -2818,7 +2937,7 @@ class MainActivity : Activity() {
         }
 
         // три кнопки в один ряд, без прокрутки: «Все», «Выбрать загрузчик» (как «Импорт»), «Скачанные»
-        val loaderNames = listOf("vanilla" to "Vanilla", "fabric" to "Fabric", "quilt" to "Quilt", "forge" to "Forge", "neoforge" to "NeoForge")
+        val loaderNames = listOf("corelix" to "Corelix", "vanilla" to "Vanilla", "fabric" to "Fabric", "quilt" to "Quilt", "forge" to "Forge", "neoforge" to "NeoForge")
         val allBtn = TextView(this).apply { text = tr("Все", "All"); textSize = 14f; setTextColor(Th.chipText); gravity = Gravity.CENTER; setPadding(dp(14), dp(8), dp(14), dp(8)); isClickable = true }
         val dlBtn = TextView(this).apply { text = tr("Скачанные", "Downloaded"); textSize = 14f; setTextColor(Th.chipText); gravity = Gravity.CENTER; setPadding(dp(14), dp(8), dp(14), dp(8)); isClickable = true }
         val pickBtn = TextView(this).apply { textSize = 14f; gravity = Gravity.CENTER; setPadding(dp(14), dp(8), dp(14), dp(8)); isClickable = true; maxLines = 1 }
@@ -2863,7 +2982,10 @@ class MainActivity : Activity() {
                     else if (o.getString("type") == "old_alpha" && id.startsWith("c0.")) van.add(id)   // Minecraft Classic
                     if (id == "1.0") cut = true   // 1.0–1.5.2 запускаются через слой без окна AWT (OldMain)
                 }
-                runOnUiThread { vanilla.addAll(van); loaded = true; render() }
+                val cxOk = corelixSupported()
+                runOnUiThread { vanilla.addAll(van); corelix.addAll(van.filter { it in cxOk }); loaded = true; render() }
+                // кеш Corelix: если релиз ещё не скачан, подтягиваем его заранее (и заодно список поддерживаемых версий)
+                Thread { refreshCorelixVersions(); val now = corelixSupported(); if (now != cxOk) runOnUiThread { corelix.clear(); corelix.addAll(vanilla.filter { it in now }); render() } }.start()
             } catch (e: Throwable) {
                 log("Список версий: $e")
                 runOnUiThread { loaded = true; render() }
@@ -2984,6 +3106,8 @@ class MainActivity : Activity() {
             if (b) DownloadService.start(this) else DownloadService.stop(this)
         } catch (_: Throwable) {
         }
+        // на время загрузки фиксируем ориентацию: окно не пересоздаётся при повороте, поэтому раскладка должна совпадать с экраном
+        try { requestedOrientation = if (b) android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LOCKED else android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED } catch (_: Throwable) {}
         playBtn.isEnabled = !b
         playBtn.alpha = if (b) 0.6f else 1f
         if (::menuWipe.isInitialized) menuWipe.isEnabled = !b
@@ -3066,8 +3190,12 @@ class MainActivity : Activity() {
                         z.putNextEntry(java.util.zip.ZipEntry("assets/minecraft/textures/entity/$n.png"))
                         z.write(png); z.closeEntry()
                     }
-                    for (n in listOf("alex", "ari", "efe", "kai", "makena", "noor", "steve", "sunny", "zuri"))
+                    // 1.21+: подменяем только стандартный скин, который игра выбирает для UUID самого игрока; у остальных свои
+                    val names = listOf("alex", "ari", "efe", "kai", "makena", "noor", "steve", "sunny", "zuri")
+                    val own = if (minor >= 21) try { Math.floorMod(UUID.fromString(authUuid().let { u -> if (u.contains('-')) u else u.replaceFirst(Regex("(.{8})(.{4})(.{4})(.{4})(.{12})"), "$1-$2-$3-$4-$5") }).hashCode(), 18) } catch (_: Exception) { -1 } else -1
+                    for (n in names)
                         for (d in listOf("wide", "slim")) {
+                            if (own >= 0 && !(names[own % 9] == n && (if (own < 9) "slim" else "wide") == d)) continue
                             z.putNextEntry(java.util.zip.ZipEntry("assets/minecraft/textures/entity/player/$d/$n.png"))
                             z.write(png); z.closeEntry()
                         }
@@ -3108,9 +3236,9 @@ class MainActivity : Activity() {
                     File(root, "natives"), File(root, "launch_command.txt"), File(root, "launch.json"),
                     File(root, "runtime.tar.xz"), File(root, "runtime.tar.gz"), File(root, "forge-installer.jar"),
                     File(root, "launcher_profiles.json"),
-                    runtimeDir(), runtimeDir(25), cacheDir, File(filesDir, "natives"), File(filesDir, "mg"),
+                    runtimeDir(), runtimeDir(25), cacheDir, File(filesDir, "natives"), File(filesDir, "lwjgl"), File(filesDir, "mg"),
                     File(filesDir, "skin_default.png"), File(root, "mg-plugin.apk")
-                ) + (root.listFiles { f -> f.name.startsWith("lwjgl-natives") }?.toList() ?: emptyList()) + (filesDir.listFiles { f -> f.name.startsWith("lwjgl") }?.toList() ?: emptyList())
+                ) + (root.listFiles { f -> f.name.startsWith("lwjgl-natives") }?.toList() ?: emptyList())
                 for (t in targets) {
                     freed += sizeOf(t)
                     t.deleteRecursively()
@@ -3147,7 +3275,7 @@ class MainActivity : Activity() {
         activeBuild()?.let { return buildDir(it.optString("id")).apply { mkdirs() } }
         val base = curBase()
         val legacy = try { JSONObject(File(dataRoot(), "versions/$base/$base.json").readText()).optJSONObject("arguments") == null } catch (_: Exception) { false }
-        return File(dataRoot(), if (legacy) "game-$base" else "game")
+        return File(dataRoot(), gameFolderName(base, legacy, catBuild?.optString("profile") ?: selectedProfile()))
     }
 
     internal fun selectedProfile(): String = prefs.getString("profile", VERSION) ?: VERSION
@@ -3186,6 +3314,7 @@ class MainActivity : Activity() {
     internal fun prettyProfile(id: String): String = when {
         id.startsWith("quilt-loader-") -> "Quilt " + id.substringAfterLast("-") + " (" + id.removePrefix("quilt-loader-").substringBeforeLast("-") + ")"
         id.startsWith("neoforge-") -> "NeoForge " + (neoMc(id.removePrefix("neoforge-")) ?: "") + " (" + id.removePrefix("neoforge-") + ")"
+        id.startsWith("corelix-") -> "Corelix " + id.removePrefix("corelix-")
         id.startsWith("fabric-loader-") -> "Fabric " + id.substringAfterLast("-") + " (" + id.removePrefix("fabric-loader-").substringBeforeLast("-") + ")"
         id.contains("-forge-") -> "Forge " + id.substringBefore("-forge-") + " (" + id.substringAfter("-forge-") + ")"
         Regex("^[\\d.]+-forge[\\d.]+-.+").matches(id) -> "Forge " + id.substringBefore("-forge") + " (" + id.substringAfter("-forge").removePrefix(id.substringBefore("-forge")).removePrefix("-") + ")"
@@ -3240,4 +3369,34 @@ class MainActivity : Activity() {
     @Volatile
     internal var lastDownloadError = ""
 
+}
+
+/**
+ * Имя папки игры. Старые версии (до 1.13) всегда живут в game-<версия>.
+ * MobiLabs: при включённой настройке «Отдельная папка для каждой версии» так же и новые: game-<версия> или game-<версия>-<загрузчик>.
+ */
+internal fun MainActivity.gameFolderName(base: String, legacy: Boolean, profile: String): String {
+    if (legacy) return "game-$base"
+    if (!BuildConfig.LABS || !prefs.getBoolean("splitGameDirs", false)) return "game"
+    val kind = when {
+        profile.startsWith("fabric-loader-") -> "fabric"; profile.startsWith("quilt-loader-") -> "quilt"
+        profile.startsWith("neoforge-") -> "neoforge"; profile.startsWith("corelix-") -> "corelix"
+        profile.contains("forge", true) -> "forge"; else -> null
+    }
+    return "game-$base" + (kind?.let { "-$it" } ?: "")
+}
+
+/** Игра 26.3 и новее (без учёта режима MobiLabs): для них нужны отдельные нативы, JNA и аллокатор. */
+internal fun mcNewGen(id: String): Boolean {
+    val m = Regex("^(\\d{2})\\.(\\d+)").find(id) ?: return false
+    val major = m.groupValues[1].toInt(); val minor = m.groupValues[2].toInt()
+    return major > 26 || (major == 26 && minor >= 3)
+}
+
+/** Версии Minecraft 26.3 и новее (SDL3 вместо GLFW) лаунчер пока не поддерживает: в списках версий их не показываем. */
+internal fun mcTooNew(id: String): Boolean {
+    return false   // 26.3+ поддерживается (SDL3-прослойка), список показывает все версии
+    val m = Regex("^(\\d{2})\\.(\\d+)").find(id) ?: return false
+    val major = m.groupValues[1].toInt(); val minor = m.groupValues[2].toInt()
+    return major > 26 || (major == 26 && minor >= 3)
 }

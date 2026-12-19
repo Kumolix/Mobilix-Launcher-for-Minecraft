@@ -41,7 +41,8 @@ jobs:
             "$CC" -shared -fPIC -O2 -o "$OUT/libnotag.so" native/notag.c &&
             "$CC" -shared -fPIC -O2 -DMOBILIX_OSMESA -Wl,-soname,libglfw.so -o "$OUT/libglfw.so" native/glfw.c -llog -landroid -lEGL -ldl &&
             curl -fsSL https://raw.githubusercontent.com/Kumolix/Mobilix-Launcher-for-Minecraft/runtime-libs/pojav-osmesa-arm64.so -o "$OUT/libOSMesa.so" &&
-            "$CC" -shared -fPIC -O2 -o "$OUT/libmobilix.so" native/mobilix.c -L"$OUT" -lglfw -llog -landroid -lEGL -lGLESv2 -ldl
+            "$CC" -shared -fPIC -O2 -o "$OUT/libmobilix.so" native/mobilix.c -L"$OUT" -lglfw -llog -landroid -lEGL -lGLESv2 -ldl &&
+            "$CC" -shared -fPIC -O2 -Wl,-soname,libSDL3.so -o "$OUT/libSDL3.so" native/sdl3.c -L"$OUT" -lglfw -llog -ldl -lm
           } > native-build.log 2>&1
           RC=$?
           if [ $RC -ne 0 ]; then
@@ -185,6 +186,12 @@ jobs:
         run: |
           if [ -n "$CURSEFORGE_API" ]; then echo "CurseForge key: present (${#CURSEFORGE_API} chars)"; else echo "::warning::CURSEFORGE_API secret is EMPTY or missing in this repository"; fi
 
+      - name: libc++_shared.so for LWJGL 3.4 (Minecraft 26.3+)
+        run: |
+          NDK="${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}"
+          CXXS="$NDK/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so"
+          mkdir -p app/src/main/assets/natives/arm64-v8a && cp "$CXXS" app/src/main/assets/natives/arm64-v8a/libc++_shared.so
+
       - name: Build debug APK
         env:
           CURSEFORGE_API: ${{ secrets.CURSEFORGE_API }}
@@ -254,6 +261,9 @@ jobs:
           RE="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"; NM="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm"
           echo "::notice title=OSMesa deps::$("$RE" -d "$OUT/libOSMesa.so" | grep -E 'NEEDED|SONAME' | tr '\n' '|')"
           echo "::notice title=OSMesa symbols::$("$NM" -D --defined-only "$OUT/libOSMesa.so" | grep -E 'OSMesa|glXGetProcAddress' | awk '{print $3}' | tr '\n' ' ')"
+          # libshaderc.so / libspirv-cross из набора LWJGL 3.4 (26.3+) требуют libc++_shared.so; только в MobiLabs (основной APK уже собран)
+          CXXS="$NDK/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so"
+          mkdir -p app/src/main/assets/natives/arm64-v8a && cp "$CXXS" app/src/main/assets/natives/arm64-v8a/libc++_shared.so && ls -la app/src/main/assets/natives/arm64-v8a
           gradle assembleRelease -Plabs=true --no-daemon
           mkdir -p labs-out
           cp app/build/outputs/apk/release/app-release.apk "labs-out/MobiLabs-v-$(cat VERSION).apk"

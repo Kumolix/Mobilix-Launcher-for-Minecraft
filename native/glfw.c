@@ -133,13 +133,29 @@ static struct {
 } OS;
 static void (*os_finish)(void);
 static int os_locked = 0;
+static int os_probe_on = 0;
+EXPORT void smc_set_probe(int on) { os_probe_on = on; }   // включает только SDL3-шим (26.3+)
+static void* os_bits; static int os_w, os_h, os_stride;
+// диагностика чёрного экрана: сколько из 256 выбранных пикселей кадра не чёрные
+static void os_probe_frame(void) {
+    static int n = 0; n++;
+    if (!os_probe_on) return;
+    if (!(n <= 5 || n % 600 == 0) || !os_bits || os_w < 16 || os_h < 16) return;
+    int lit = 0; unsigned c = 0;
+    for (int j = 0; j < 16; j++) for (int i = 0; i < 16; i++) {
+        unsigned char* px = (unsigned char*) os_bits + (size_t) ((j * os_h) / 16) * os_stride * 4 + (size_t) ((i * os_w) / 16) * 4;
+        if (px[0] | px[1] | px[2]) lit++;
+        if (i == 8 && j == 8) c = px[0] << 16 | px[1] << 8 | px[2];
+    }
+    ELOG("Zink: кадр %d, непустых пикселей %d/256, центр #%06x", n, lit, c);
+}
 // блокируем следующий буфер окна и привязываем к нему контекст
 static void os_guard(int on);
 static int os_lock_make(void) {
     ANativeWindow_Buffer b;
     if (!G.win || !OS.ctx) return 0;
     if (ANativeWindow_lock(G.win, &b, NULL) != 0) return 0;
-    os_locked = 1;
+    os_locked = 1; os_bits = b.bits; os_w = b.width; os_h = b.height; os_stride = b.stride;
     static int first = 1;
     if (first) os_guard(1);
     // OSMesaPixelStore работает с ТЕКУЩИМ контекстом потока: без него падает (null deref), поэтому сперва привязываем
@@ -384,6 +400,7 @@ EXPORT void glfwSwapBuffers(void* w) {
     if (OS.on) {
         // кадр готов: дожидаемся OSMesa, публикуем буфер окна и сразу блокируем следующий
         if (os_finish) os_finish();
+        os_probe_frame();
         os_unlock();
         G.surf_dirty = 0;
         swapped = os_lock_make();
@@ -398,25 +415,6 @@ EXPORT void glfwSwapBuffers(void* w) {
         double target = 1.0 / g_fps, t = now(), wait = g_lastFrame + target - t;
         if (wait > 0 && wait < 0.2) usleep((useconds_t) (wait * 1e6));
         g_lastFrame = now();
-    }
-    // диагностика размера: в первые 15 секунд игры пишем, какой размер видит каждый слой (игра, EGL, окно Android, viewport GL)
-    {
-        static double d0 = 0, dl = -10; static int dn = 0;
-        double t = now();
-        if (d0 == 0) d0 = t;
-        if (t - d0 <= 15.0 && t - dl >= 1.5 && dn < 12) {
-            dl = t; dn++;
-            EGLint ew = -1, eh = -1; int vp[4] = {-1, -1, -1, -1}, sc[4] = {-1, -1, -1, -1};
-            if (!OS_ON) {
-                eglQuerySurface(G.dpy, G.surf, EGL_WIDTH, &ew); eglQuerySurface(G.dpy, G.surf, EGL_HEIGHT, &eh);
-                void (*gi)(unsigned int, int*) = (void (*)(unsigned int, int*)) eglGetProcAddress("glGetIntegerv");
-                if (gi) { gi(0x0BA2, vp); gi(0x0C10, sc); }
-            }
-            fprintf(stderr, "[Mobilix] Размер (%.1f с): окно для игры %dx%d | EGL %dx%d | Android-окно %dx%d | viewport %d,%d %dx%d | scissor %d,%d %dx%d\n",
-                    t - d0, G.w, G.h, ew, eh, G.win ? ANativeWindow_getWidth(G.win) : -1, G.win ? ANativeWindow_getHeight(G.win) : -1,
-                    vp[0], vp[1], vp[2], vp[3], sc[0], sc[1], sc[2], sc[3]);
-            fflush(stderr);
-        }
     }
     // диагностика: FPS и видеочип раз в 5 секунд пишем в game.log
     {
@@ -456,14 +454,8 @@ EXPORT void glfwPollEvents(void) {
     if (G.size_dirty) {
         G.size_dirty = 0;
         G.vm.width = G.w; G.vm.height = G.h;
-        // Minecraft на каждое такое событие перестраивает открытый экран (поля ввода сбрасываются). Поверхность пересоздаётся и при открытии
-        // клавиатуры, хотя размер тот же, поэтому событие отправляем, только если размер действительно изменился.
-        static int last_w = -1, last_h = -1;
-        if (G.w != last_w || G.h != last_h) {
-            last_w = G.w; last_h = G.h;
-            if (G.fbsize) G.fbsize(&G, G.w, G.h);
-            if (G.size) G.size(&G, G.w, G.h);
-        }
+        if (G.fbsize) G.fbsize(&G, G.w, G.h);
+        if (G.size) G.size(&G, G.w, G.h);
     }
     for (;;) {
         Ev e;
@@ -620,3 +612,22 @@ EXPORT void glfwSetWindowOpacity(void* w, float o) { (void)w; (void)o; }
 EXPORT const char* glfwGetWindowTitle(void* w) { (void)w; return "Minecraft"; }
 
 EXPORT int smc_cursor_mode(void) { return G.cursor_mode; }
+
+// ---------- общий контекст (SDL3, игра 26.3+): второе «окно» с контекстом для фоновых потоков, без поверхности ----------
+// Только для libSDL3.so; на GLFW-путь (все версии до 26.3) не влияет.
+EXPORT void* smc_ctx_create_shared(void) {
+    if (OS_ON || !G.created || !G.dpy || G.ctx == EGL_NO_CONTEXT) return NULL;
+    const EGLint c32[] = { 0x3098, 3, 0x30FB, 2, EGL_NONE };
+    const EGLint c30[] = { 0x3098, 3, EGL_NONE };
+    EGLContext c = eglCreateContext(G.dpy, G.cfg, G.ctx, c32);
+    if (c == EGL_NO_CONTEXT) c = eglCreateContext(G.dpy, G.cfg, G.ctx, c30);
+    ELOG("общий контекст: %s (0x%x)", c == EGL_NO_CONTEXT ? "НЕ создан" : "создан", c == EGL_NO_CONTEXT ? eglGetError() : 0);
+    return c == EGL_NO_CONTEXT ? NULL : (void*) c;
+}
+EXPORT int smc_ctx_make_current(void* c) {
+    if (OS_ON || !G.dpy || !c) return 0;
+    int ok = eglMakeCurrent(G.dpy, EGL_NO_SURFACE, EGL_NO_SURFACE, (EGLContext) c);
+    if (!ok) ELOG("общий контекст: eglMakeCurrent не удался (0x%x)", eglGetError());
+    return ok;
+}
+EXPORT void smc_ctx_destroy(void* c) { if (!OS_ON && G.dpy && c) eglDestroyContext(G.dpy, (EGLContext) c); }

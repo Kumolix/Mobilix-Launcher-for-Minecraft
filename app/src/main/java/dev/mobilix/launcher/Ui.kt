@@ -60,6 +60,8 @@ object Th {
     var classic = false
     /** «Новый интерфейс»: скруглённые окна и карточки. */
     var modern = false
+    /** «Стекло»: полупрозрачные поверхности со светлой рамкой. */
+    var glass = false
     private fun c(d: Long, l: Long) = (if (light) l else d).toInt()
     private fun n(cd: Long, cl: Long, nd: Long, nl: Long) = c(if (classic) cd else nd, if (classic) cl else nl)
     val bg get() = custom?.get("bg") ?: n(0xFF0B0F0C, 0xFFF1F6F2, 0xFF0C0D0F, 0xFFF4F5F7)
@@ -172,7 +174,7 @@ class MobDialog(private val ctx: Context) {
         val card = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(18), dp(20), dp(14))
-            background = if (Th.modern) GradientDrawable().apply { setColor(Th.drawer); setStroke(dp(1), (Th.accent and 0xFFFFFF) or 0x80000000.toInt()); cornerRadius = dp(26).toFloat() } else GradientDrawable().apply { setColor(Th.drawer); setStroke(dp(2), Th.act); cornerRadius = dp(6).toFloat() }
+            background = if (Th.glass) GlassDrawable((Th.drawer and 0xFFFFFF) or 0xFF000000.toInt(), dp(26).toFloat(), dp(1).toFloat(), Th.light, 0xE0) else if (Th.modern) GradientDrawable().apply { setColor(Th.drawer); setStroke(dp(1), (Th.accent and 0xFFFFFF) or 0x80000000.toInt()); cornerRadius = dp(26).toFloat() } else GradientDrawable().apply { setColor(Th.drawer); setStroke(dp(2), Th.act); cornerRadius = dp(6).toFloat() }
             if (Th.modern) setPadding(dp(24), dp(22), dp(24), dp(18))
         }
         title?.let { t ->
@@ -538,16 +540,53 @@ class AuroraView(ctx: Context) : View(ctx) {
     }
 }
 
-/** Шеврон «назад», нарисованный по центру круга (текстовый символ «‹» сидит не по центру). */
-class ChevronView(ctx: Context, private val col: Int) : View(ctx) {
-    private val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-        style = android.graphics.Paint.Style.STROKE; strokeCap = android.graphics.Paint.Cap.ROUND; strokeJoin = android.graphics.Paint.Join.ROUND
+
+/** Статичный мягкий фон для «Стекла»: три размытых цветовых пятна, без анимации (почти не нагружает). */
+class GlassBgView(ctx: Context) : View(ctx) {
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+    override fun onDraw(c: Canvas) {
+        val w = width.toFloat(); val h = height.toFloat(); if (w == 0f) return
+        val big = maxOf(w, h)
+        // основа: фон темы с мягким градиентом (смена цвета фона хорошо видна)
+        p.shader = android.graphics.LinearGradient(0f, 0f, w, h, ThemeMath.mix(Th.bg, 0xFFFFFFFF.toInt(), 0.18f), ThemeMath.mix(Th.bg, 0xFF000000.toInt(), 0.25f), Shader.TileMode.CLAMP)
+        c.drawRect(0f, 0f, w, h, p)
+        fun blob(cx: Float, cy: Float, r: Float, col: Int, alpha: Int) {
+            val c0 = (col and 0xFFFFFF) or (alpha shl 24)
+            p.shader = RadialGradient(cx, cy, r, intArrayOf(c0, c0 and 0xFFFFFF), floatArrayOf(0f, 1f), Shader.TileMode.CLAMP)
+            c.drawCircle(cx, cy, r, p)
+        }
+        blob(w * 0.15f, h * 0.12f, big * 0.6f, ThemeMath.mix(Th.bg, Th.accent, 0.7f), 200)
+        blob(w * 0.9f, h * 0.45f, big * 0.6f, ThemeMath.mix(Th.bg, 0xFFFFFFFF.toInt(), 0.5f), 150)
+        blob(w * 0.55f, h * 0.3f, big * 0.3f, Th.accent, 70)
+        blob(w * 0.35f, h * 0.95f, big * 0.55f, Th.act, 130)
+        p.shader = null
     }
-    override fun onDraw(c: android.graphics.Canvas) {
-        val s = minOf(width, height).toFloat(); val cx = width / 2f; val cy = height / 2f
-        p.color = col; p.strokeWidth = s * 0.09f
-        val h = s * 0.2f; val w = s * 0.11f
-        val path = android.graphics.Path().apply { moveTo(cx + w, cy - h); lineTo(cx - w, cy); lineTo(cx + w, cy + h) }
-        c.drawPath(path, p)
+}
+
+
+/** «Стекло»: полупрозрачная панель с объёмом: градиент заливки, блик сверху, светлая кромка (ярче сверху), тёмная нижняя кромка. */
+class GlassDrawable(color: Int, private val rad: Float, private val sw: Float, private val light: Boolean, private val baseA: Int = 0x66) : android.graphics.drawable.Drawable() {
+    private val rgb = color and 0xFFFFFF
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = sw }
+    private val r = RectF()
+    override fun onBoundsChange(b: android.graphics.Rect) {
+        if (b.width() <= 0 || b.height() <= 0) return
+        // мягкая матовая заливка: чуть светлее сверху, без фасок и бликов
+        val top = (minOf(baseA + 0x14, 0xFF) shl 24) or rgb
+        val bot = (baseA shl 24) or rgb
+        fill.shader = android.graphics.LinearGradient(0f, b.top.toFloat(), 0f, b.bottom.toFloat(), top, bot, Shader.TileMode.CLAMP)
+        // тонкая рамка: светлая сверху-слева, растворяется к низу-справа
+        edge.shader = android.graphics.LinearGradient(b.left.toFloat(), b.top.toFloat(), b.right.toFloat(), b.bottom.toFloat(),
+            intArrayOf(if (light) 0x66FFFFFF else 0x55FFFFFF, 0x14FFFFFF), null, Shader.TileMode.CLAMP)
     }
+    override fun draw(c: Canvas) {
+        val b = bounds; val h = sw / 2f
+        r.set(b.left + h, b.top + h, b.right - h, b.bottom - h)
+        c.drawRoundRect(r, rad, rad, fill)
+        c.drawRoundRect(r, rad, rad, edge)
+    }
+    override fun setAlpha(a: Int) {}
+    override fun setColorFilter(cf: android.graphics.ColorFilter?) {}
+    @Suppress("OVERRIDE_DEPRECATION") override fun getOpacity() = android.graphics.PixelFormat.TRANSLUCENT
 }

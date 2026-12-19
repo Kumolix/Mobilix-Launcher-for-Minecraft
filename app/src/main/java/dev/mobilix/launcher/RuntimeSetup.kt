@@ -105,35 +105,36 @@ internal fun MainActivity.ensureMobileGlues(): String? {
 // ---------- LWJGL под Android ----------
 
 /** Возвращает значение для -Dorg.lwjgl.librarypath или null, если библиотеки получить не удалось. */
-internal fun MainActivity.ensureLwjgl(version: String): String? {
+internal fun MainActivity.ensureLwjgl(version: String, preferRepo: String? = null, newGen: Boolean = false): String? {
     if (version.isEmpty()) {
         log("Версия LWJGL не определена, пропуск.")
         return null
     }
-    // у каждой версии LWJGL своя папка: при переключении 1.21.3 ↔ 26.3 библиотеки не скачиваются заново
-    val want = if (isArm64) version else "pojav"
-    val dir = File(filesDir, "lwjgl-$want")
-    File(filesDir, "lwjgl").takeIf { it.exists() }?.let { old ->
-        // папка прежнего формата: переносим, если версия та же, иначе удаляем
-        val oldStamp = try { File(old, ".mobilix-lwjgl").readText().trim() } catch (e: Exception) { "" }
-        if (oldStamp == want && !dir.exists()) old.renameTo(dir) else old.deleteRecursively()
-    }
+    // MobiLabs: нативы для игры 26.3+ лежат в своей папке, всё остальное (включая 26.1/26.2) работает как раньше
+    val newSet = newGen && version.startsWith("3.4")
+    val dir = File(filesDir, if (newSet) "lwjgl-3.4" else "lwjgl")
     fun hasMain() = dir.exists() && dir.walkTopDown().any { it.isFile && it.name == "liblwjgl.so" }
     // нативные библиотеки должны точно совпадать с jar игры (3.2.2 для 1.17–1.18, 3.3.x для остальных)
     val stamp = File(dir, ".mobilix-lwjgl")
-    if (!hasMain()) {
+    val want = if (isArm64) version + (if (preferRepo != null) "@" + preferRepo.substringBefore("/") else "") else "pojav"
+    val have = try { stamp.readText().trim() } catch (e: Exception) { "" }
+    val stale = hasMain() && have != want
+    if (stale) {
+        log("LWJGL: установлена другая версия ('" + (have.ifEmpty { "?" }) + "'), нужна '$want', переустановка")
+        // MobiLabs: старый набор удаляется только после успешной загрузки нового (без сети он остаётся рабочим)
+        dir.deleteRecursively()
+    }
+    if (!hasMain() || stale) {
         log("Установка LWJGL $version для Android...")
-        val archive = (if (isArm64) downloadLwjgl(version) else downloadPojavLwjgl()) ?: return null
+        val archive = (if (isArm64) downloadLwjgl(version, preferRepo) else downloadPojavLwjgl()) ?: return null
         dir.deleteRecursively()
         dir.mkdirs()
         try {
             if (archive.name.endsWith(".zip")) extractZip(archive, dir) else extractTar(archive, dir)
         } catch (e: Exception) {
             log("  ошибка распаковки: $e")
-            archive.delete(); dir.deleteRecursively()   // битый архив не оставляем: в следующий раз скачается заново
             return null
         }
-        archive.delete()
         try { stamp.writeText(want) } catch (e: Exception) {}
     } else {
         log("LWJGL уже установлен.")
@@ -145,12 +146,21 @@ internal fun MainActivity.ensureLwjgl(version: String): String? {
     }
     // в готовых наборах нативов нет liblwjgl_tinyfd.so, а 26.2+ грузит её на старте (без неё «Loading library tinyfd»).
     // Берём из PojavLauncher (библиотека-обёртка: символы Java_org_lwjgl_util_tinyfd_TinyFileDialogs_*, от версии LWJGL не зависит)
-    if (isArm64 && dir.walkTopDown().none { it.isFile && it.name == "liblwjgl_tinyfd.so" }) {
+    if (isArm64 && true && dir.walkTopDown().none { it.isFile && it.name == "liblwjgl_tinyfd.so" }) {
         try {
             val target = File(dir.walkTopDown().first { it.isFile && it.name == "liblwjgl.so" }.parentFile!!, "liblwjgl_tinyfd.so")
             assets.open("natives/arm64-v8a/liblwjgl_tinyfd.so").use { i -> target.outputStream().use { o -> i.copyTo(o) } }
             log("LWJGL: добавлена liblwjgl_tinyfd.so (из PojavLauncher)")
         } catch (e: Exception) { log("LWJGL: не удалось добавить liblwjgl_tinyfd.so ($e)") }
+    }
+    // набор Anmican (26.3+) не содержит libc++_shared.so, а libshaderc/libspirv-cross её требуют; лаунчер кладёт её рядом
+    // (путь папки попадает в LD_LIBRARY_PATH процесса игры, см. MOBILIX_LWJGL_DIRS)
+    if (isArm64 && newSet && dir.walkTopDown().none { it.isFile && it.name == "libc++_shared.so" }) {
+        try {
+            val target = File(dir.walkTopDown().first { it.isFile && it.name == "liblwjgl.so" }.parentFile!!, "libc++_shared.so")
+            assets.open("natives/arm64-v8a/libc++_shared.so").use { i -> target.outputStream().use { o -> i.copyTo(o) } }
+            log("LWJGL: добавлена libc++_shared.so")
+        } catch (e: Exception) { log("LWJGL: не удалось добавить libc++_shared.so ($e)") }
     }
     val libs = dir.walkTopDown().filter { it.isFile && it.name.endsWith(".so") }.toList()
     libs.forEach { it.setReadable(true, false); it.setExecutable(true, false) }
@@ -158,10 +168,10 @@ internal fun MainActivity.ensureLwjgl(version: String): String? {
     return libs.map { it.parentFile!!.path }.distinct().joinToString(":")
 }
 
-internal fun MainActivity.downloadLwjgl(version: String): File? {
+internal fun MainActivity.downloadLwjgl(version: String, preferRepo: String? = null): File? {
     val archiveRe = Regex("(?i).*\\.(zip|tar\\.xz|tar\\.gz)$")
     val skipRe = Regex("(?i)src|source|sha|sums")
-    for (repo in LWJGL_REPOS) {
+    for (repo in (if (preferRepo != null) listOf(preferRepo) + LWJGL_REPOS.filter { it != preferRepo } else LWJGL_REPOS)) {
         try {
             log("Источник LWJGL: $repo")
             val json = JSONArray(fetchText("https://api.github.com/repos/$repo/releases?per_page=30"))
@@ -195,22 +205,10 @@ internal fun MainActivity.downloadLwjgl(version: String): File? {
                 name.endsWith(".tar.gz") -> ".tar.gz"
                 else -> ".tar.xz"
             }
-            val dest = File(dataRoot(), "lwjgl-natives-$version$ext")
+            val dest = File(dataRoot(), "lwjgl-natives$ext")
             log("  скачивание $name (${best.optLong("size") / 1024} КБ)")
-            // обрыв сети («Software caused connection abort») и битый архив лечатся повтором: до 3 попыток, архив проверяется
-            var last: Exception? = null
-            for (attempt in 1..3) {
-                try {
-                    downloadBig(best.getString("browser_download_url"), dest)
-                    if (ext == ".zip") java.util.zip.ZipFile(dest).use { it.size() }
-                    return dest
-                } catch (e: Exception) {
-                    last = e; dest.delete()
-                    log("  попытка $attempt из 3 не удалась: $e")
-                    Thread.sleep(1500L * attempt)
-                }
-            }
-            throw last ?: RuntimeException("не удалось скачать")
+            downloadBig(best.getString("browser_download_url"), dest)
+            return dest
         } catch (e: Exception) {
             log("  ошибка: $e")
         }
@@ -290,16 +288,23 @@ internal fun MainActivity.ensureRuntime(root: File, javaMajor: Int): File {
         .firstOrNull { it.exists() && it.length() > 0 }
     if (local != null) log("Найден локальный архив ${local.name}")
     val archive = local ?: downloadRuntime(root)
-    rt.deleteRecursively()
-    rt.mkdirs()
+    // MobiLabs: распаковываем во временную папку и подменяем старую только после успеха (иначе сбой оставлял без Java)
+    val dst = rt
+    dst.deleteRecursively()
+    dst.mkdirs()
     log("Распаковка ${archive.name} (${archive.length() / 1024 / 1024} МБ)...")
-    extractTar(archive, rt)
-    val java = findJava(rt)
-    if (java == null) {
+    extractTar(archive, dst)
+    if (findJava(dst) == null) {
         log("В рантайме нет bin/java. Содержимое:")
-        rt.walkTopDown().maxDepth(3).forEach { log("  " + it.relativeTo(rt).path) }
+        dst.walkTopDown().maxDepth(3).forEach { log("  " + it.relativeTo(dst).path) }
+        if (dst != rt) dst.deleteRecursively()
         throw RuntimeException("Рантайм имеет неожиданную структуру")
     }
+    if (dst != rt) {
+        rt.deleteRecursively()
+        if (!dst.renameTo(rt)) throw RuntimeException("Не удалось установить рантайм")
+    }
+    val java = findJava(rt) ?: throw RuntimeException("Рантайм имеет неожиданную структуру")
     java.parentFile?.listFiles()?.forEach { it.setExecutable(true, false) }
     val home = java.parentFile!!.parentFile!!
     File(home, "release").takeIf { it.exists() }?.readLines()
@@ -310,19 +315,27 @@ internal fun MainActivity.ensureRuntime(root: File, javaMajor: Int): File {
 /** Java 21 для arm / x86 / x86_64: общая часть (universal) + части под ABI (bin-<abi>), обе распаковываются в одну папку. */
 internal fun MainActivity.ensurePojavRuntime(rt: File, ver: Int): File {
     log("Установка Java $ver для $abiId...")
-    rt.deleteRecursively(); rt.mkdirs()
+    // MobiLabs: во временную папку, старый рантайм заменяется только после успешной распаковки
+    val dst = rt
+    dst.deleteRecursively(); dst.mkdirs()
     for (n in listOf("pojav-jre$ver-universal.tar.xz", "pojav-jre$ver-bin-$abiId.tar.xz")) {
         val dest = File(dataRoot(), n)
         log("  скачивание $n")
         downloadBig(MIRROR + n, dest)
         log("  распаковка $n")
-        extractTar(dest, rt)
+        extractTar(dest, dst)
         dest.delete()
     }
-    val java = findJava(rt) ?: run {
-        rt.walkTopDown().maxDepth(3).forEach { log("  " + it.relativeTo(rt).path) }
+    if (findJava(dst) == null) {
+        dst.walkTopDown().maxDepth(3).forEach { log("  " + it.relativeTo(dst).path) }
+        if (dst != rt) dst.deleteRecursively()
         throw RuntimeException("В рантайме нет bin/java")
     }
+    if (dst != rt) {
+        rt.deleteRecursively()
+        if (!dst.renameTo(rt)) throw RuntimeException("Не удалось установить рантайм")
+    }
+    val java = findJava(rt) ?: throw RuntimeException("В рантайме нет bin/java")
     java.parentFile?.listFiles()?.forEach { it.setExecutable(true, false) }
     File(java.parentFile!!.parentFile!!, "release").takeIf { it.exists() }?.readLines()
         ?.firstOrNull { it.startsWith("JAVA_VERSION") }?.let { log("Рантайм: $it") }

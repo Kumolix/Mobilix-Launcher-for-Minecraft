@@ -81,6 +81,17 @@ class ControlsView(ctx: Context) : View(ctx) {
     val buttons = ArrayList<Btn>()
     var sens = 1.0f
     var gameScale = 1f
+    /** Сдвиг касаний влево (px экрана): окно без «рисования под вырезом» игра видит смещённым на ширину выреза. */
+    var shiftX = 0f
+    /** Игра в окне без «рисования под вырезом» видит курсор как (x + mapR) * mapK (px вида); в остальных режимах mapR=0, mapK=1. */
+    var mapR = 0f
+    var mapK = 1f
+    private fun gxv(vx: Double): Double {
+        if (mapR <= 0f) return vx
+        // по замерам: слева нужно ~57% выреза, справа ~100% (сдвиг растёт линейно вдоль экрана)
+        val w = (width * gameScale).toDouble().coerceAtLeast(1.0)
+        return vx + mapR * gameScale * (0.57 + 0.43 * (vx / w).coerceIn(0.0, 1.0))
+    }
     private val joy: Boolean = try { JSONObject(File(ctx.filesDir, "game_settings.json").readText()).optBoolean("joystick", false) } catch (_: Throwable) { false }
     private var joyPtr = -1
     private var jdx = 0f
@@ -127,7 +138,7 @@ class ControlsView(ctx: Context) : View(ctx) {
 
     private fun centerCursor() {
         vx = width * gameScale / 2.0; vy = height * gameScale / 2.0
-        try { Native.pushEvent(3, vx, vy, 0) } catch (_: Throwable) {}
+        try { Native.pushEvent(3, gxv(vx), vy, 0) } catch (_: Throwable) {}
     }
 
     private fun setVm(on: Boolean) {
@@ -384,9 +395,7 @@ class ControlsView(ctx: Context) : View(ctx) {
 
     private fun toggleKeyboard() {
         val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
-        // реальное состояние клавиатуры: после Enter система сама её прячет, и «переключатель» рассинхронизировался (нужно было нажимать дважды)
-        val shown = if (android.os.Build.VERSION.SDK_INT >= 30) rootWindowInsets?.isVisible(android.view.WindowInsets.Type.ime()) == true else kbd
-        kbd = !shown
+        kbd = !kbd
         if (kbd) {
             isFocusableInTouchMode = true
             requestFocus()
@@ -422,7 +431,7 @@ class ControlsView(ctx: Context) : View(ctx) {
                     when (e.keyCode) {
                         android.view.KeyEvent.KEYCODE_DEL -> { key(259); if (comp.isNotEmpty()) comp = comp.dropLast(1) }
                         android.view.KeyEvent.KEYCODE_FORWARD_DEL -> key(261)
-                        android.view.KeyEvent.KEYCODE_ENTER, android.view.KeyEvent.KEYCODE_NUMPAD_ENTER -> { comp = ""; key(257) }
+                        android.view.KeyEvent.KEYCODE_ENTER, android.view.KeyEvent.KEYCODE_NUMPAD_ENTER -> key(257)
                         android.view.KeyEvent.KEYCODE_TAB -> key(258)
                         android.view.KeyEvent.KEYCODE_DPAD_LEFT -> key(263)
                         android.view.KeyEvent.KEYCODE_DPAD_RIGHT -> key(262)
@@ -431,7 +440,7 @@ class ControlsView(ctx: Context) : View(ctx) {
                 }
                 return true
             }
-            override fun performEditorAction(a: Int): Boolean { comp = ""; key(257); return true }
+            override fun performEditorAction(a: Int): Boolean { key(257); return true }
         }
     }
 
@@ -522,7 +531,7 @@ class ControlsView(ctx: Context) : View(ctx) {
                 } else {
                     owners[id] = Owner.Gui
                     vx = x.toDouble() * gameScale; vy = y.toDouble() * gameScale
-                    try { Native.pushEvent(3, vx, vy, 0); Native.pushEvent(4, 0.0, 0.0, 1) } catch (_: Throwable) {}
+                    try { Native.pushEvent(3, gxv(vx), vy, 0); Native.pushEvent(4, 0.0, 0.0, 1) } catch (_: Throwable) {}
                 }
             }
             MotionEvent.ACTION_MOVE -> {
@@ -542,7 +551,7 @@ class ControlsView(ctx: Context) : View(ctx) {
                             if (bedrock && !o.held && !o.moved && (Math.abs(x - o.sx) > 10 * d || Math.abs(y - o.sy) > 10 * d)) { o.moved = true; o.hold?.let { removeCallbacks(it) } }
                             vx += (x - o.lx) * sens; vy += (y - o.ly) * sens
                             o.lx = x; o.ly = y
-                            try { Native.pushEvent(3, vx, vy, 0) } catch (_: Throwable) {}
+                            try { Native.pushEvent(3, gxv(vx), vy, 0) } catch (_: Throwable) {}
                         }
                         is Owner.Pad -> {
                             val dx = x - o.lx; val dy = y - o.ly
@@ -557,11 +566,11 @@ class ControlsView(ctx: Context) : View(ctx) {
                             } else {
                                 vx = (vx + dx * gameScale * 1.4).coerceIn(0.0, (width * gameScale).toDouble())
                                 vy = (vy + dy * gameScale * 1.4).coerceIn(0.0, (height * gameScale).toDouble())
-                                try { Native.pushEvent(3, vx, vy, 0) } catch (_: Throwable) {}
+                                try { Native.pushEvent(3, gxv(vx), vy, 0) } catch (_: Throwable) {}
                             }
                         }
                         is Owner.Gui -> if (!editing) {
-                            try { Native.pushEvent(3, x.toDouble() * gameScale, y.toDouble() * gameScale, 0) } catch (_: Throwable) {}
+                            try { Native.pushEvent(3, gxv(x.toDouble() * gameScale), y.toDouble() * gameScale, 0) } catch (_: Throwable) {}
                         }
                     }
                 }
@@ -573,7 +582,7 @@ class ControlsView(ctx: Context) : View(ctx) {
                 when (o) {
                     is Owner.B -> if (editing) { if (!o.moved) editButton(o.b) else save() } else if (!o.b.toggle) press(o.b, false)
                     is Owner.Gui -> if (!editing) {
-                        try { Native.pushEvent(3, x.toDouble() * gameScale, y.toDouble() * gameScale, 0); Native.pushEvent(4, 0.0, 0.0, 0) } catch (_: Throwable) {}
+                        try { Native.pushEvent(3, gxv(x.toDouble() * gameScale), y.toDouble() * gameScale, 0); Native.pushEvent(4, 0.0, 0.0, 0) } catch (_: Throwable) {}
                     }
                     is Owner.Pad -> if (!o.moved && e.actionMasked != MotionEvent.ACTION_CANCEL &&
                         android.os.SystemClock.uptimeMillis() - o.t0 < 350) {
@@ -699,6 +708,55 @@ class ControlsView(ctx: Context) : View(ctx) {
             .setNeutralButton("Удалить") { _, _ -> buttons.remove(b); save(); invalidate() }
             .setNegativeButton("Отмена") { _, _ -> invalidate() }
             .show()
+    }
+
+    // ---------- шаблоны раскладки ----------
+    private val presetDir get() = File(context.filesDir, if (bedrock) "ctl_presets_bedrock" else "ctl_presets")
+    private fun userPresets(): List<String> = (presetDir.listFiles() ?: emptyArray()).filter { it.name.endsWith(".json") }.map { it.name.removeSuffix(".json") }.sorted()
+    private fun presetFile(name: String) = File(presetDir, name.replace(Regex("[^\\p{L}\\p{N} _.-]"), "_").take(32) + ".json")
+
+    /** Встроенные шаблоны строятся из раскладки по умолчанию. */
+    private fun applyBuiltin(which: Int) {
+        defaults()
+        when (which) {
+            1 -> { // Минимал: только движение, прыжок, присед, бить/ставить, инвентарь, меню, скрытие и клавиатура
+                val keep = setOf('W'.code, 'A'.code, 'S'.code, 'D'.code, 32, 340, 'E'.code, 256)
+                buttons.retainAll { (it.kind == K_KEY && it.code in keep) || (it.kind == K_MOUSE && it.code <= 1) || it.kind == K_HIDE || it.kind == K_KEYBOARD }
+            }
+            2 -> { // PvP: крупные бить/прыжок/движение, хотбар и бег под рукой
+                for (b in buttons) if ((b.kind == K_MOUSE && b.code == 0) || (b.kind == K_KEY && (b.code == 32 || b.code == 'W'.code))) { b.w = (b.w * 1.3f).toInt(); b.h = (b.h * 1.3f).toInt() }
+            }
+        }
+        save(); invalidate()
+    }
+
+    private fun applyUser(name: String) {
+        try { file.writeText(presetFile(name).readText()); buttons.clear(); load(); invalidate() } catch (_: Throwable) {}
+    }
+
+    fun templatesDialog() {
+        val user = userPresets()
+        val items = ArrayList<String>()
+        items.add("По умолчанию"); items.add("Минимал"); items.add("PvP")
+        user.forEach { items.add("★ $it") }
+        items.add("+ Сохранить текущую раскладку…")
+        if (user.isNotEmpty()) items.add("Удалить шаблон…")
+        MobDialog(context).setTitle("Шаблоны раскладки").setItems(items.toTypedArray()) { _, i ->
+            when {
+                i <= 2 -> applyBuiltin(i)
+                i < 3 + user.size -> applyUser(user[i - 3])
+                i == 3 + user.size -> {
+                    val et = android.widget.EditText(context).apply { hint = "Название"; setSingleLine(true); filters = arrayOf(android.text.InputFilter.LengthFilter(24)) }
+                    val box = LinearLayout(context).apply { setPadding(40, 20, 40, 10); addView(et) }
+                    MobDialog(context).setTitle("Сохранить шаблон").setView(box)
+                        .setPositiveButton("Сохранить") { _, _ ->
+                            val n = et.text.toString().trim()
+                            if (n.isNotEmpty()) { try { presetDir.mkdirs(); save(); presetFile(n).writeText(file.readText()) } catch (_: Throwable) {} }
+                        }.setNegativeButton("Отмена", null).show()
+                }
+                else -> MobDialog(context).setTitle("Удалить шаблон").setItems(user.toTypedArray()) { _, j -> presetFile(user[j]).delete() }.show()
+            }
+        }.show()
     }
 
     fun cameraDialog() {

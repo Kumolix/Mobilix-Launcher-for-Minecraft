@@ -57,7 +57,7 @@ import org.json.JSONObject
 internal fun MainActivity.importFiles(after: (() -> Unit)? = null) {
     importAfter = after
     MobDialog(this).setTitle(tr("Импорт файлов", "Import files"))
-        .setMessage(tr("Выберите один или несколько файлов. Тип определяется автоматически: моды (.jar), шейдеры, ресурспаки, датапаки, карты (zip) и сборки Mobilix (zip) и сборки Modrinth (.mrpack). Файлы копируются в папку текущей версии или сборки.",
+        .setMessage(tr("Выберите один или несколько файлов. Тип определяется автоматически: моды (.jar), шейдеры, ресурспаки, датапаки, карты (zip), архивы с папками mods/resourcepacks/shaderpacks/saves и сборки Mobilix (zip) и сборки Modrinth (.mrpack). Файлы копируются в папку текущей версии или сборки.",
             "Pick one or more files. The type is detected automatically: mods (.jar), shaders, resource packs, datapacks, maps (zip) Mobilix builds (zip) and Modrinth packs (.mrpack). Files are copied into the current version or build folder."))
         .setNegativeButton(tr("Отмена", "Cancel"), null)
         .setPositiveButton(tr("Выбрать файлы", "Choose files")) { _, _ ->
@@ -102,6 +102,7 @@ internal fun MainActivity.zipKind(names: List<String>, hasManifest: Boolean): St
     val files = names.filter { !it.endsWith("/") }
     return when {
         hasManifest -> "build"
+        bundlePrefix(files) != null -> "bundle"
         files.any { it.substringAfterLast('/').equals("level.dat", true) } -> "saves"
         files.any { Regex("^([^/]+/)?shaders/.+").matches(it) } && files.none { it == "pack.mcmeta" && files.any { f -> f.startsWith("assets/") } } -> "shaderpacks"
         files.contains("pack.mcmeta") && files.any { it.startsWith("assets/") } -> "resourcepacks"
@@ -109,6 +110,61 @@ internal fun MainActivity.zipKind(names: List<String>, hasManifest: Boolean): St
         files.any { Regex("^([^/]+/)?shaders/.+").matches(it) } -> "shaderpacks"
         else -> null
     }
+}
+
+private val BUNDLE_DIRS = setOf("mods", "resourcepacks", "shaderpacks", "saves", "datapacks", "config")
+
+/** Корень сборки внутри zip («», «overrides/», «Имя/», «Имя/.minecraft/» …), если в ней есть папки mods, resourcepacks, shaderpacks или saves. */
+internal fun bundlePrefix(files: List<String>): String? {
+    val cands = LinkedHashSet<String>(); cands.add("")
+    for (f in files) { val t = f.substringBefore('/'); if (f.contains('/') && t.isNotEmpty()) cands.add("$t/") }
+    val all = ArrayList<String>()
+    for (c in cands) { all.add(c); for (x in listOf("overrides/", ".minecraft/", "minecraft/")) all.add(c + x) }
+    return all.distinct().sortedBy { it.length }.firstOrNull { pre ->
+        listOf("mods", "resourcepacks", "shaderpacks", "saves").any { d -> files.any { it.startsWith("$pre$d/") && it.length > pre.length + d.length + 1 } }
+    }
+}
+
+/** Сборка-архив без манифеста: папки mods / resourcepacks / shaderpacks / saves / config кладутся как есть, отдельные файлы в корне раскладываются по типу (jar, вложенные zip). */
+internal fun MainActivity.importBundleZip(u: android.net.Uri, pre: String, gameDir: File, counts: MutableMap<String, Int>) {
+    val seen = HashMap<String, MutableSet<String>>()
+    fun bump(k: String, id: String) { seen.getOrPut(k) { HashSet() }.add(id) }
+    val root = gameDir.canonicalPath + File.separator
+    java.util.zip.ZipInputStream(contentResolver.openInputStream(u)!!).use { z ->
+        var e = z.nextEntry
+        while (e != null) {
+            val n = zipClean(e.name)
+            if (!e.isDirectory && n.startsWith(pre) && !n.startsWith("__MACOSX/")) {
+                val rel = n.substring(pre.length)
+                val top = rel.substringBefore('/')
+                val low = rel.lowercase()
+                if (rel.contains('/') && top in BUNDLE_DIRS) {
+                    val out = File(gameDir, rel)
+                    if (out.canonicalPath.startsWith(root)) {
+                        out.parentFile?.mkdirs(); out.outputStream().use { z.copyTo(it) }
+                        if (top == "mods") { if (low.endsWith(".jar")) bump("mods", rel) }
+                        else if (top != "config") bump(top, rel.substringAfter('/').substringBefore('/'))
+                    }
+                } else if (!rel.contains('/') && low.endsWith(".jar")) {
+                    val out = File(File(gameDir, "mods").apply { mkdirs() }, rel)
+                    out.outputStream().use { z.copyTo(it) }; bump("mods", rel)
+                } else if (!rel.contains('/') && low.endsWith(".zip")) {
+                    val tmp = File(cacheDir, "nest_" + System.nanoTime() + ".zip")
+                    try {
+                        tmp.outputStream().use { z.copyTo(it) }
+                        val tu = android.net.Uri.fromFile(tmp)
+                        val (nn, _) = zipScan(tu)
+                        when (val k = zipKind(nn, false)) {
+                            "saves" -> { val d = File(gameDir, "saves").apply { mkdirs() }; extractWorlds(tu, nn, rel.dropLast(4), d); bump("saves", rel) }
+                            "shaderpacks", "resourcepacks", "datapacks" -> { val d = File(gameDir, k).apply { mkdirs() }; tmp.copyTo(File(d, rel), true); bump(k, rel) }
+                        }
+                    } catch (_: Throwable) {} finally { tmp.delete() }
+                }
+            }
+            e = z.nextEntry
+        }
+    }
+    seen.forEach { (k, v) -> counts[k] = (counts[k] ?: 0) + v.size }
 }
 
 internal fun MainActivity.extractWorlds(u: android.net.Uri, names: List<String>, base: String, dest: File) {
@@ -161,6 +217,7 @@ internal fun MainActivity.importUris(uris: List<android.net.Uri>) {
                         val (names, mf) = zipScan(u)
                         val kind = zipKind(names, mf != null) ?: throw Exception("unknown")
                         if (kind == "build") { builds.add(u to JSONObject(mf!!)) }
+                        else if (kind == "bundle") importBundleZip(u, bundlePrefix(names.filter { !it.endsWith("/") })!!, gameDir, counts)
                         else if (kind == "saves") {
                             val d = File(gameDir, "saves").apply { mkdirs() }
                             extractWorlds(u, names, name.substring(0, name.length - 4), d)

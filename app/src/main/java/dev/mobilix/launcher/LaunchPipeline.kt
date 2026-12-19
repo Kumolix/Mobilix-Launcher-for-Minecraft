@@ -130,6 +130,8 @@ internal class LaunchPlan(val profile: String, val play: Boolean) {
     lateinit var gameArgs: List<String>
     val cmd = ArrayList<String>()
     lateinit var mainName: String
+    var corelix: CorelixBundle? = null
+    var corelixMappings: File? = null
 }
 
 /** Подготовка и запуск игры: шаги идут по порядку, общее состояние лежит в LaunchPlan. */
@@ -159,21 +161,7 @@ internal fun MainActivity.logLastNativeExit() {
     } catch (e: Throwable) { log("Причина прошлого вылета недоступна: $e") }
 }
 
-private val preparing = java.util.concurrent.locks.ReentrantLock()
-
-/** Подготовка и запуск; одновременно идёт только одна: два потока писали в один файл (LWJGL), он портился, а игра стартовала посреди скачивания. */
-internal fun MainActivity.prepareAndRun(profile: String = selectedProfile(), play: Boolean = true, probe: Boolean = false) {
-    // запуск игры второй раз игнорируется, а докачка файлов (play = false) ждёт своей очереди
-    val got = if (play) preparing.tryLock() else { preparing.lock(); true }
-    if (!got) {
-        log("Подготовка уже идёт, повторный запуск проигнорирован.")
-        runOnUiThread { android.widget.Toast.makeText(this, tr("Подготовка уже идёт, подождите", "Preparing is already in progress, please wait"), android.widget.Toast.LENGTH_SHORT).show() }
-        return
-    }
-    try { prepareAndRunOnce(profile, play, probe) } finally { preparing.unlock() }
-}
-
-private fun MainActivity.prepareAndRunOnce(profile: String, play: Boolean, probe: Boolean) {
+internal fun MainActivity.prepareAndRun(profile: String = selectedProfile(), play: Boolean = true) {
     val p = LaunchPlan(profile, play)
     prepareInputs(p)        // папки, профиль, версия игры
     loadVersionInfo(p)      // json версии, режим (старая/новая), папка игры, настройки, моды
@@ -182,6 +170,7 @@ private fun MainActivity.prepareAndRunOnce(profile: String, play: Boolean, probe
     downloadAssets(p)       // ресурсы
     if (!play) { log("Файлы версии скачаны."); return }
     prepareRuntime(p)       // Java, LWJGL, рендерер
+    prepareCorelix(p)       // профиль Corelix: последний релиз загрузчика
     refreshAccounts(p)      // сессии Ely.by / Microsoft, скин
     buildLaunchArgs(p)      // аргументы JVM и игры из json версии
     buildJvmCommand(p)      // итоговая команда JVM
@@ -196,7 +185,6 @@ private fun MainActivity.prepareAndRunOnce(profile: String, play: Boolean, probe
 
     log("Открываю окно игры...")
     runOnUiThread {
-        if (probe) { startActivity(Intent(this, ProbeActivity::class.java).putExtra("mode", "game")); return@runOnUiThread }
         if (prefs.getBoolean("worldBackup", true)) WorldBackup.begin(dataRoot(), curGameDir())
         startActivity(Intent(this, GameActivity::class.java).putExtra("mode", "game"))
     }
@@ -268,7 +256,7 @@ private fun MainActivity.loadVersionInfo(p: LaunchPlan) {
     }
     // старые версии играют в своей папке: настройки и миры 1.13+ ломают их (options.txt и т.п.)
     val gameDir = (activeBuild()?.let { buildDir(it.optString("id")) }
-        ?: if (legacy) File(root, "game-$baseVer") else File(root, "game")).apply { mkdirs() }
+        ?: File(root, gameFolderName(baseVer, legacy, profile))).apply { mkdirs() }
     if (legacy && child != null && !profile.contains("forge")) throw RuntimeException("Fabric и другие загрузчики для версий 1.12.2 и ниже не поддерживаются, только Forge")
     val oldForge = legacy && child != null
     // 1.0–1.5.2 и Classic стартуют через Frame/Canvas: запускаем их через dev.mobilix.OldMain (без окна AWT)
@@ -324,11 +312,12 @@ private fun MainActivity.collectLibraries(p: LaunchPlan) {
     val libTasks = ArrayList<Task>()
     val cpMap = LinkedHashMap<String, String>()
     val libs = v.getJSONArray("libraries")
-    // Игры с LWJGL 3.2.x (1.17–1.18.2) тоже получают jar 3.3.3: готовых нативных библиотек 3.2.2 под Android нет,
+    // Игры с LWJGL 3.1–3.3.x (1.17–1.20.x, Forge) тоже получают jar 3.3.3: готовых нативных библиотек 3.2.2 под Android нет,
     // а 3.3.3 совпадает с тем, что уже работает для 1.13–1.16.5
     val gameLwjgl = (0 until libs.length()).map { libs.getJSONObject(it).optString("name") }
         .firstOrNull { it.startsWith("org.lwjgl:lwjgl:") }?.split(":")?.getOrNull(2) ?: ""
-    val swap3 = oldGl || gameLwjgl.startsWith("3.2") || gameLwjgl.startsWith("3.1")
+    val swap3 = oldGl || gameLwjgl.startsWith("3.2") || gameLwjgl.startsWith("3.1") ||
+        gameLwjgl.startsWith("3.3")   // 3.3.1 (1.20.x, Forge): полного набора нативных библиотек нет, подходит 3.3.3
     for (i in 0 until libs.length()) {
         val lib = libs.getJSONObject(i)
         if (!allowed(lib)) continue
@@ -462,19 +451,27 @@ private fun MainActivity.prepareRuntime(p: LaunchPlan) {
     val java = ensureRuntime(root, javaMajor)
     val rt = java.parentFile!!.parentFile!!
     // 26.x (LWJGL 3.4.x): нативные 3.3.3 не годятся (нет ThreadLocalUtil.setupEnvData), а в архиве 3.4.1 лишь 2 библиотеки.
-    // Берём полный набор 3.4.3 (на нём 26.3 уже запускалась): минорные версии 3.4.x совместимы по JNI
+    // Берём полный набор 3.4.3: минорные версии 3.4.x совместимы по JNI
     val nativesVer = if (lwjglVer.startsWith("3.4")) "3.4.3" else lwjglVer
     if (nativesVer != lwjglVer) log("LWJGL: для игры $lwjglVer берём нативные библиотеки $nativesVer")
-    val lwjglPath = ensureLwjgl(nativesVer)
+    // 26.1/26.2 (LWJGL 3.4.x): сначала набор из yuyi2439/AndroidLWJGL, при отсутствии нужной версии — остальные источники как раньше
+    // 26.3+ (MobiLabs): в наборе yuyi2439 libshaderc без spv* (26.4: «A required function is missing: spvSoftwareVersionString»);
+    // у Anmican/AndroidLWJGL-build сборка проверяет экспорт этих функций. Остальные версии берут набор как раньше
+    val lwjglRepo = if (!lwjglVer.startsWith("3.4")) null else if (mcNewGen(p.baseVer)) "Anmican/AndroidLWJGL-build" else "yuyi2439/AndroidLWJGL"
+    val lwjglPath = ensureLwjgl(nativesVer, lwjglRepo, mcNewGen(p.baseVer))
     // В наборе 3.4.x свой libopenal.so зависит от libc++_shared.so, которой нет в системе. В APK есть собственный libopenal.so
-    // (c++_static, как и у набора 3.3.3), поэтому лишний убираем: игра подхватит библиотеку из папки приложения
+    // (c++_static), поэтому лишний убираем: игра подхватит библиотеку из папки приложения
     if (lwjglPath != null && File(applicationInfo.nativeLibraryDir, "libopenal.so").exists()) {
         lwjglPath.split(":").forEach { d ->
             val f = File(d, "libopenal.so")
             if (f.exists()) { if (f.renameTo(File(d, "libopenal.so.unused"))) log("LWJGL: libopenal.so набора убран, используется встроенная") else f.delete() }
         }
     }
-    if (lwjglPath == null && lwjglVer.isNotEmpty() && isArm64) throw RuntimeException(tr("Не удалось получить библиотеки LWJGL $nativesVer (нет сети или архив повреждён). Игра не запущена: проверьте интернет и нажмите «Играть» ещё раз.", "Could not get LWJGL $nativesVer libraries (no network or a damaged archive). The game was not started: check your connection and tap Play again."))
+    // 26.4 грузит spirv-cross как libspirv-cross.so, а в наборе LWJGL 3.4 она называется libspirv-cross-c-shared.so (только 26.3+)
+    if (mcNewGen(p.baseVer) && lwjglPath != null) lwjglPath.split(":").forEach { d ->
+        val src = File(d, "libspirv-cross-c-shared.so"); val dst = File(d, "libspirv-cross.so")
+        if (src.exists() && !dst.exists()) try { src.copyTo(dst) } catch (_: Exception) {}
+    }
     val gl4es = File(applicationInfo.nativeLibraryDir, "libgl4es.so").takeIf { it.exists() }?.path
     if (oldGl && gl4es == null) log("ВНИМАНИЕ: gl4es нет в этой сборке, для старой версии используется MobileGlues (скорее всего не заработает).")
     // Рендерер: 0 авто, 1 MobileGlues, 2 MobileGlues + ANGLE, 3 gl4es. Для 1.17+ gl4es не подходит (нужен GL 3.2 core), для <1.13 нужен gl4es (слой LWJGL 2).
@@ -485,7 +482,11 @@ private fun MainActivity.prepareRuntime(p: LaunchPlan) {
     if (oldGl && (rendPref == 1 || rendPref == 2)) log("Версии до 1.17 работают только через gl4es, выбор рендерера игнорируется.")
     // Zink (только MobiLabs): Mesa OSMesa + Vulkan-драйвер телефона, рисует в буфер окна; пока для 1.17+ (OpenGL core)
     val turnip = turnipOk && rendPref == 5 && !oldGl
-    val zink = zinkOk && (rendPref == 4 || turnip) && !oldGl
+    prefs.edit().putBoolean("lastNewGen", mcNewGen(p.baseVer)).apply()
+    // 26.3+: MobileGlues не переваривает GLSL новой графики (шейдеры не компилируются), поэтому в Labs принудительно Zink
+    val forceZink = mcNewGen(p.baseVer) && zinkOk && !oldGl && rendPref != 4 && !turnip
+    val zink = zinkOk && (rendPref == 4 || turnip || forceZink) && !oldGl
+    if (forceZink) log("26.3+: рендерер MobileGlues не поддерживается, используется Zink")
     if (zinkOk && rendPref == 4 && oldGl) log("Zink пока только для 1.17+, для этой версии используется gl4es.")
     val osmesaLib = File(applicationInfo.nativeLibraryDir, "libOSMesa.so")
     if (zink && !osmesaLib.exists()) throw RuntimeException("В этой сборке нет libOSMesa.so")
@@ -504,7 +505,10 @@ private fun MainActivity.prepareRuntime(p: LaunchPlan) {
     p.lwjglPath = lwjglPath
     // JNA из jar игры содержит только glibc-библиотеку, на Android (bionic) она не грузится: oshi и системная информация падают
     // с «Could not initialize class com.sun.jna.Native». Как в Amethyst/Pojav, берём libjnidispatch.so из AAR той же версии
-    p.jnaPath = ensureJna(p.jnaVer)
+    // только 26.3+: у JNA «5.19.1-mojang» нет AAR в Maven (404), берём обычную 5.19.1, затем 5.17.0 (с ней 26.3 запускалась)
+    p.jnaPath = if (mcNewGen(p.baseVer) && p.jnaVer.endsWith("-mojang"))
+        ensureJna(p.jnaVer.removeSuffix("-mojang")) ?: ensureJna("5.17.0") ?: ensureJna(p.jnaVer)
+    else ensureJna(p.jnaVer)
     // что запускали: по этим данным checkLastCrash решает, нужна ли подмена, и не крутится по кругу, если подмена уже была
     prefs.edit().putString("jnaVerLast", p.jnaOrig).putBoolean("jnaRunSwapped", p.jnaVer != p.jnaOrig).apply()
     p.useGl4es = useGl4es
@@ -575,10 +579,9 @@ private fun MainActivity.buildLaunchArgs(p: LaunchPlan) {
         jvmArgs = listOf("-Djava.library.path=${natives.path}", "-cp", p.classpath.joinToString(":"))
         // размер окна для игры = размер поверхности в GameActivity (с учётом «разрешения рендера» и полного экрана),
         // иначе 1.12.2 строит интерфейс под полный экран и рисует в меньшую поверхность: меню уезжает вправо вверх
-        val dm = if (prefs.getBoolean("fullscreen", false)) android.util.DisplayMetrics().also { windowManager.defaultDisplay.getRealMetrics(it) } else resources.displayMetrics
+        val dm = if (prefs.getBoolean("fullscreen", true)) android.util.DisplayMetrics().also { windowManager.defaultDisplay.getRealMetrics(it) } else resources.displayMetrics
         val rsc = effectiveScale().coerceIn(30, 100)
         val sw = maxOf(dm.widthPixels, dm.heightPixels) * rsc / 100; val sh = minOf(dm.widthPixels, dm.heightPixels) * rsc / 100
-        log("Размер окна для игры: ${sw}x$sh (экран ${maxOf(dm.widthPixels, dm.heightPixels)}x${minOf(dm.widthPixels, dm.heightPixels)}, разрешение рендера $rsc%)")
         val base = v.getString("minecraftArguments").trim().split(Regex("\\s+")).map(sub)
         val g0 = if (base.contains("--width")) base else base + listOf("--width", sw.toString(), "--height", sh.toString())
         gameArgs = if (oldForge) g0 + listOf("--tweakClass", "dev.mobilix.loader.MobilixTweaker") else g0
@@ -606,6 +609,28 @@ private fun MainActivity.buildLaunchArgs(p: LaunchPlan) {
     } catch (e: Exception) { log("log4j: конфиг пропущен ($e)") }
     p.jvmArgs = logArgs + jvmArgs
     p.gameArgs = gameArgs
+}
+
+/** Профиль Corelix: скачивает последний релиз и маппинги. Если не вышло, игра идёт ванильной и это видно в логе. */
+private fun MainActivity.prepareCorelix(p: LaunchPlan) {
+    p.corelix = null
+    if (!p.profile.startsWith("corelix-")) return
+    if (p.legacy || p.oldGl || p.oldForge || p.preAwt) {
+        log(tr("Corelix: версия ${p.baseVer} не поддерживается, запускаю ванильную игру.", "Corelix: version ${p.baseVer} is not supported, launching vanilla."))
+        return
+    }
+    val mapInfo = p.v.getJSONObject("downloads").optJSONObject("client_mappings")
+    if (mapInfo == null) { log(tr("Corelix: у версии нет маппингов, запускаю ванильную игру.", "Corelix: no mappings for this version, launching vanilla.")); return }
+    val mappings = File(p.root, "versions/${p.baseVer}/client_mappings.txt")
+    if (!download(mapInfo.getString("url"), mappings, mapInfo.optString("sha1").ifEmpty { null })) {
+        log(tr("Corelix: не скачались маппинги ($lastDownloadError), запускаю ванильную игру.", "Corelix: mappings download failed ($lastDownloadError), launching vanilla."))
+        return
+    }
+    val bundle = ensureCorelix(p.baseVer) ?: return
+    p.classpath.add(bundle.loader.path)
+    p.corelix = bundle
+    p.corelixMappings = mappings
+    log("Corelix ${bundle.tag}: " + tr("включён", "enabled"))
 }
 
 /** Шаг 6в: итоговая команда JVM (память, GC, LWJGL, режимы старых версий и Forge, Ely.by). */
@@ -644,6 +669,8 @@ private fun MainActivity.buildJvmCommand(p: LaunchPlan) {
     cmd.add("-Djava.io.tmpdir=${cacheDir.path}")
     cmd.add("-Duser.home=${gameDir.path}")
     cmd.add("-Djava.awt.headless=true")
+    // 26.3+ грузит STB через jemalloc, а в наборе LWJGL 3.4 для Android libjemalloc.so нет: просим системный аллокатор (только 26.3+)
+    if (mcNewGen(p.baseVer)) cmd.add("-Dorg.lwjgl.system.allocator=system")
     // как в Amethyst/Pojav: Forge 1.14+ открывает раннее окно через GLFW (у нас его нет), Fabric/Quilt при ошибке запускают отдельный
     // процесс с окном, posix_spawn на Android не работает (нет jspawnhelper), число ядер берём у системы
     cmd.add("-XX:+IgnoreUnrecognizedVMOptions")   // на случай старого Java 8 без -XX:ActiveProcessorCount
@@ -654,8 +681,6 @@ private fun MainActivity.buildJvmCommand(p: LaunchPlan) {
     cmd.add("-Dlog4j2.formatMsgNoLookups=true")
     val libPath = (if (lwjglPath != null) "$lwjglPath:" else "") + applicationInfo.nativeLibraryDir
     cmd.add("-Dorg.lwjgl.librarypath=$libPath")
-    // 26.3+ грузит STB через jemalloc, а в наборе LWJGL для Android libjemalloc.so нет: просим системный аллокатор (malloc из libc)
-    cmd.add("-Dorg.lwjgl.system.allocator=system")
     if (lwjglPath != null) {
         cmd.add("-Djna.boot.library.path=" + (p.jnaPath?.let { "$it:" } ?: "") + lwjglPath)
         cmd.add("-Djna.nosys=true")
@@ -685,8 +710,21 @@ private fun MainActivity.buildJvmCommand(p: LaunchPlan) {
         if (agent != null && agentUsable(rt)) cmd.add("-javaagent:${agent.path}=https://authserver.ely.by/api/authlib-injector")
         else log("ВНИМАНИЕ: в Java-рантайме нет рабочего java.instrument, поэтому authlib-injector не подключён. Игра запустится с ником и UUID из Ely.by, скин взят из Ely.by, но вход на серверы с проверкой Ely.by работать не будет.")
     }
+    val cx = p.corelix
+    if (cx != null) {
+        cmd.add("-Dcorelix.platform=mobile")
+        cmd.add("-Dcorelix.libs=${cx.libs.path}")
+        cmd.add("-Dcorelix.mods=${cx.mods.path}")
+        cmd.add("-Dcorelix.mappings=${p.corelixMappings!!.path}")
+        cmd.add("-Dcorelix.cache=${File(filesDir, "corelix/cache").path}")
+        cmd.add("-Dcorelix.mainClass=$realMain")
+        // профайлер Corelix: десятки полных сборок «Metadata GC Threshold» при старте и «CodeCache GC Threshold»; поднимаем начальные пороги
+        val maxMeta = if (lowMem) 192 else if (totalMb < 5000) 384 else 640
+        cmd.add("-XX:MetaspaceSize=${maxMeta / 2}m")
+        if (!lowMem) cmd.add("-XX:ReservedCodeCacheSize=${if (totalMb < 5000) 128 else 240}m")
+    }
     cmd.addAll(jvmArgs)
-    val mainName = if (preAwt) "dev.mobilix.OldMain" else realMain
+    val mainName = if (preAwt) "dev.mobilix.OldMain" else if (cx != null) CorelixManager.MAIN else realMain
     cmd.add(mainName)
     if (preAwt) cmd.add(realMain)
     cmd.addAll(gameArgs)
@@ -703,7 +741,8 @@ private fun MainActivity.writeLaunchConfig(p: LaunchPlan) {
     val zink = p.zink
     val turnipLib = p.turnipLib
     val cmd = p.cmd
-    File(root, "launch_command.txt").writeText(cmd.joinToString("\n"))
+    val tokForLog = ""
+    File(root, "launch_command.txt").writeText((if (tokForLog.length > 8) cmd.map { it.replace(tokForLog, "***") } else cmd).joinToString("\n"))
     val mainIdx = cmd.indexOf(mainName)
     val launch = JSONObject()
     launch.put("javaHome", rt.path)

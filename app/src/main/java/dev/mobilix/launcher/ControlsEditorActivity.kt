@@ -28,6 +28,7 @@ class ControlsEditorActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             addView(b("+ Кнопка") { controls.newButton() })
             addView(b("Камера") { controls.cameraDialog() })
+            addView(b("Шаблоны") { controls.templatesDialog() })
             addView(b("Сброс") { controls.reset() })
             addView(b("Готово") { controls.editing = false; finish() })
         }
