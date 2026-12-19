@@ -113,6 +113,7 @@ internal fun MainActivity.msSave(mc: String, uuid: String, name: String, refresh
 
 internal fun MainActivity.msLogout(tell: Boolean) {
     prefs.edit().remove("ms_token").remove("ms_uuid").remove("ms_name").remove("ms_refresh").remove("ms_exp").apply()
+    if (prefs.getInt("acc_mode", -1) == 2) prefs.edit().putInt("acc_mode", if (elyIn()) 1 else 0).apply()
     if (tell) Toast.makeText(this, tr("Вы вышли из Microsoft", "Signed out of Microsoft"), Toast.LENGTH_SHORT).show()
 }
 
@@ -168,7 +169,7 @@ internal fun MainActivity.handleAuthIntent(i: Intent?) {
             if (c !in 200..299) throw RuntimeException("Microsoft: HTTP $c " + (try { JSONObject(t).optString("error_description").take(150) } catch (_: Exception) { "" }))
             val j = JSONObject(t)
             val (mc, id, name) = msMinecraftLogin(j.getString("access_token"))
-            elyLogout(false)
+            prefs.edit().putInt("acc_mode", 2).apply()
             msSave(mc, id, name, j.optString("refresh_token", ""))
             try { importSkinNow("mojang", name, quiet = true) } catch (_: Exception) {}
             runOnUiThread {
@@ -227,7 +228,7 @@ internal fun MainActivity.msDeviceLogin() {
             }
             if (access == null) return@Thread
             val (mc, id, name) = msMinecraftLogin(access)
-            elyLogout(false)
+            prefs.edit().putInt("acc_mode", 2).apply()
             msSave(mc, id, name, refresh)
             try { importSkinNow("mojang", name, quiet = true) } catch (_: Exception) {}
             runOnUiThread {
@@ -268,6 +269,7 @@ internal fun MainActivity.elyEnsureSession(): Boolean {
 
 internal fun MainActivity.elyLogout(tell: Boolean) {
     prefs.edit().remove("ely_token").remove("ely_uuid").remove("ely_name").apply()
+    if (prefs.getInt("acc_mode", -1) == 1) prefs.edit().putInt("acc_mode", if (msIn()) 2 else 0).apply()
     if (tell) Toast.makeText(this, tr("Вы вышли из Ely.by", "Signed out of Ely.by"), Toast.LENGTH_SHORT).show()
 }
 
@@ -280,7 +282,7 @@ internal fun MainActivity.elyLogin(user: String, pass: String, onDone: (String?)
             if (code in 200..299) {
                 val j = JSONObject(text)
                 val prof = j.getJSONObject("selectedProfile")
-                msLogout(false)
+                prefs.edit().putInt("acc_mode", 1).apply()
                 prefs.edit().putString("ely_token", j.getString("accessToken")).putString("ely_uuid", prof.getString("id"))
                     .putString("ely_name", prof.getString("name")).apply()
                 // скин аккаунта становится скином в лаунчере
@@ -344,7 +346,7 @@ internal fun MainActivity.ensureAuthlib(): File? {
 /** Смена скина в аккаунте Microsoft (официальный API Minecraft Services). Возвращает null при успехе или текст ошибки. */
 internal fun MainActivity.msUploadSkin(png: ByteArray, slim: Boolean): String? {
     return try {
-        if (!msOn() || !msEnsureSession()) return "нет входа Microsoft"
+        if (!msIn() || !msEnsureSession()) return "нет входа Microsoft"
         val boundary = "----mobilix" + System.nanoTime()
         val c = URL("https://api.minecraftservices.com/minecraft/profile/skins").openConnection() as HttpURLConnection
         c.requestMethod = "POST"; c.doOutput = true; c.connectTimeout = 15000; c.readTimeout = 60000
@@ -364,7 +366,7 @@ internal fun MainActivity.msUploadSkin(png: ByteArray, slim: Boolean): String? {
 /** Сбрасывает скин аккаунта Microsoft на стандартный. */
 internal fun MainActivity.msResetSkin(): String? {
     return try {
-        if (!msOn() || !msEnsureSession()) return "нет входа Microsoft"
+        if (!msIn() || !msEnsureSession()) return "нет входа Microsoft"
         val c = URL("https://api.minecraftservices.com/minecraft/profile/skins/active").openConnection() as HttpURLConnection
         c.requestMethod = "DELETE"; c.connectTimeout = 15000; c.readTimeout = 30000
         c.setRequestProperty("Authorization", "Bearer " + (prefs.getString("ms_token", "") ?: ""))

@@ -440,11 +440,17 @@ class MainActivity : Activity() {
         return m
     }
     internal fun tr(ru: String, en: String) = when (lang()) { "en" -> en; "zh" -> zhDict()[ru] ?: en; else -> ru }
-    internal fun elyOn() = !prefs.getString("ely_token", "").isNullOrEmpty()
+    internal fun elyIn() = !prefs.getString("ely_token", "").isNullOrEmpty()
+    internal fun msIn() = !prefs.getString("ms_token", "").isNullOrEmpty()
+    internal fun accMode(): Int {
+        val m = prefs.getInt("acc_mode", -1)
+        return when { m == 2 && msIn() -> 2; m == 1 && elyIn() -> 1; m == 0 -> 0; msIn() -> 2; elyIn() -> 1; else -> 0 }
+    }
+    internal fun elyOn() = accMode() == 1
     /** Включить, когда Mojang одобрит appID: до этого вход через Microsoft всё равно получает 403. */
     private val MS_APPROVED = false
 
-    internal fun msOn() = !prefs.getString("ms_token", "").isNullOrEmpty()
+    internal fun msOn() = accMode() == 2
     internal fun nickName() = if (msOn()) (prefs.getString("ms_name", NICK) ?: NICK) else if (elyOn()) (prefs.getString("ely_name", NICK) ?: NICK) else (prefs.getString("nick", NICK) ?: NICK)
     internal fun authUuid(): String = if (msOn()) prefs.getString("ms_uuid", "")!! else if (elyOn()) prefs.getString("ely_uuid", "")!! else skinUuid()
     internal fun authToken(): String = if (msOn()) prefs.getString("ms_token", "0")!! else if (elyOn()) prefs.getString("ely_token", "0")!! else "0"
@@ -2461,7 +2467,7 @@ class MainActivity : Activity() {
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         skin.slim = prefs.getBoolean("slim", false)
         fun offlineTab(col: LinearLayout) {
-            if (elyOn() || msOn()) col.addView(TextView(this).apply {
+            if (false) col.addView(TextView(this).apply {
                 text = tr("Сейчас игра запускается с аккаунтом ${if (msOn()) "Microsoft" else "Ely.by"}. Чтобы играть офлайн, выйдите из него на своей вкладке.",
                     "The game currently launches with your ${if (msOn()) "Microsoft" else "Ely.by"} account. Sign out on its tab to play offline.")
                 textSize = 13f; setTextColor(Th.dim); setPadding(0, dp(8), 0, dp(4))
@@ -2530,7 +2536,7 @@ class MainActivity : Activity() {
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
         }
         fun elyTab(col: LinearLayout) {
-        if (elyOn()) {
+        if (elyIn()) {
             col.addView(TextView(this).apply {
                 text = tr("Ely.by: ", "Ely.by: ") + nickName(); textSize = 15f; setTextColor(Th.accent); setPadding(0, dp(24), 0, dp(4))
             })
@@ -2568,7 +2574,7 @@ class MainActivity : Activity() {
         ms.addView(MsLogoView(this), LinearLayout.LayoutParams(dp(21), dp(21)))
         ms.addView(TextView(this).apply { text = tr("Войти через Microsoft", "Sign in with Microsoft"); textSize = 15f; setTextColor(0xFF5E5E5E.toInt()); setPadding(dp(12), 0, 0, 0) })
         col.addView(ms, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44)).apply { topMargin = dp(16) })
-        if (msOn()) {
+        if (msIn()) {
             col.addView(btn(tr("Загрузить скин в аккаунт Microsoft (PNG)", "Upload skin to Microsoft account (PNG)"), Th.chip) {
                 startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/png"), 79)
             }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44)).apply { topMargin = dp(12) })
@@ -2589,9 +2595,12 @@ class MainActivity : Activity() {
             }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44)).apply { topMargin = dp(4) })
         }
         }
-        val mode0 = if (msOn()) 2 else if (elyOn()) 1 else 0
+        val mode0 = accMode()
         fun fill(m: Int) { box.removeAllViews(); when (m) { 0 -> offlineTab(box); 1 -> elyTab(box); else -> msTab(box) } }
-        col.addView(chipRow(listOf(tr("Офлайн", "Offline"), "Ely.by", "Microsoft"), mode0, 3) { fill(it) },
+        col.addView(chipRow(listOf(tr("Офлайн", "Offline"), "Ely.by", "Microsoft"), mode0, 3) { m ->
+            if (m == 0 || (m == 1 && elyIn()) || (m == 2 && msIn())) { prefs.edit().putInt("acc_mode", m).apply(); nickText.text = nickName() }
+            fill(m)
+        },
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10) })
         col.addView(box)
         fill(mode0)
@@ -2671,7 +2680,7 @@ class MainActivity : Activity() {
         }
         // свой аккаунт Microsoft: профиль по токену, без кэша и ограничений публичных серверов (обновляется сразу)
         val mojangAuth = "Mojang (аккаунт)" to {
-            if (!msOn() || !msEnsureSession()) throw RuntimeException("нет входа Microsoft")
+            if (!msIn() || !msEnsureSession()) throw RuntimeException("нет входа Microsoft")
             val (c, t) = getBearer("https://api.minecraftservices.com/minecraft/profile", prefs.getString("ms_token", "") ?: "")
             if (c !in 200..299) throw RuntimeException("профиль: HTTP $c")
             val skins = JSONObject(t).getJSONArray("skins")
