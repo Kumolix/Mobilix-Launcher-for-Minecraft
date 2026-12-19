@@ -457,7 +457,7 @@ private fun MainActivity.prepareRuntime(p: LaunchPlan) {
     // 26.1/26.2 (LWJGL 3.4.x): сначала набор из yuyi2439/AndroidLWJGL, при отсутствии нужной версии — остальные источники как раньше
     // 26.3+ (MobiLabs): в наборе yuyi2439 libshaderc без spv* (26.4: «A required function is missing: spvSoftwareVersionString»);
     // у Anmican/AndroidLWJGL-build сборка проверяет экспорт этих функций. Остальные версии берут набор как раньше
-    val lwjglRepo = if (!lwjglVer.startsWith("3.4")) null else if (BuildConfig.LABS && mcNewGen(p.baseVer)) "Anmican/AndroidLWJGL-build" else "yuyi2439/AndroidLWJGL"
+    val lwjglRepo = if (!lwjglVer.startsWith("3.4")) null else if (mcNewGen(p.baseVer)) "Anmican/AndroidLWJGL-build" else "yuyi2439/AndroidLWJGL"
     val lwjglPath = ensureLwjgl(nativesVer, lwjglRepo, mcNewGen(p.baseVer))
     // В наборе 3.4.x свой libopenal.so зависит от libc++_shared.so, которой нет в системе. В APK есть собственный libopenal.so
     // (c++_static), поэтому лишний убираем: игра подхватит библиотеку из папки приложения
@@ -468,7 +468,7 @@ private fun MainActivity.prepareRuntime(p: LaunchPlan) {
         }
     }
     // 26.4 грузит spirv-cross как libspirv-cross.so, а в наборе LWJGL 3.4 она называется libspirv-cross-c-shared.so (только 26.3+)
-    if (BuildConfig.LABS && mcNewGen(p.baseVer) && lwjglPath != null) lwjglPath.split(":").forEach { d ->
+    if (mcNewGen(p.baseVer) && lwjglPath != null) lwjglPath.split(":").forEach { d ->
         val src = File(d, "libspirv-cross-c-shared.so"); val dst = File(d, "libspirv-cross.so")
         if (src.exists() && !dst.exists()) try { src.copyTo(dst) } catch (_: Exception) {}
     }
@@ -482,8 +482,9 @@ private fun MainActivity.prepareRuntime(p: LaunchPlan) {
     if (oldGl && (rendPref == 1 || rendPref == 2)) log("Версии до 1.17 работают только через gl4es, выбор рендерера игнорируется.")
     // Zink (только MobiLabs): Mesa OSMesa + Vulkan-драйвер телефона, рисует в буфер окна; пока для 1.17+ (OpenGL core)
     val turnip = turnipOk && rendPref == 5 && !oldGl
+    prefs.edit().putBoolean("lastNewGen", mcNewGen(p.baseVer)).apply()
     // 26.3+: MobileGlues не переваривает GLSL новой графики (шейдеры не компилируются), поэтому в Labs принудительно Zink
-    val forceZink = BuildConfig.LABS && mcNewGen(p.baseVer) && zinkOk && !oldGl && rendPref != 4 && !turnip
+    val forceZink = mcNewGen(p.baseVer) && zinkOk && !oldGl && rendPref != 4 && !turnip
     val zink = zinkOk && (rendPref == 4 || turnip || forceZink) && !oldGl
     if (forceZink) log("26.3+: рендерер MobileGlues не поддерживается, используется Zink")
     if (zinkOk && rendPref == 4 && oldGl) log("Zink пока только для 1.17+, для этой версии используется gl4es.")
@@ -505,7 +506,7 @@ private fun MainActivity.prepareRuntime(p: LaunchPlan) {
     // JNA из jar игры содержит только glibc-библиотеку, на Android (bionic) она не грузится: oshi и системная информация падают
     // с «Could not initialize class com.sun.jna.Native». Как в Amethyst/Pojav, берём libjnidispatch.so из AAR той же версии
     // только 26.3+: у JNA «5.19.1-mojang» нет AAR в Maven (404), берём обычную 5.19.1, затем 5.17.0 (с ней 26.3 запускалась)
-    p.jnaPath = if (BuildConfig.LABS && mcNewGen(p.baseVer) && p.jnaVer.endsWith("-mojang"))
+    p.jnaPath = if (mcNewGen(p.baseVer) && p.jnaVer.endsWith("-mojang"))
         ensureJna(p.jnaVer.removeSuffix("-mojang")) ?: ensureJna("5.17.0") ?: ensureJna(p.jnaVer)
     else ensureJna(p.jnaVer)
     // что запускали: по этим данным checkLastCrash решает, нужна ли подмена, и не крутится по кругу, если подмена уже была
@@ -669,7 +670,7 @@ private fun MainActivity.buildJvmCommand(p: LaunchPlan) {
     cmd.add("-Duser.home=${gameDir.path}")
     cmd.add("-Djava.awt.headless=true")
     // 26.3+ грузит STB через jemalloc, а в наборе LWJGL 3.4 для Android libjemalloc.so нет: просим системный аллокатор (только 26.3+)
-    if (BuildConfig.LABS && mcNewGen(p.baseVer)) cmd.add("-Dorg.lwjgl.system.allocator=system")
+    if (mcNewGen(p.baseVer)) cmd.add("-Dorg.lwjgl.system.allocator=system")
     // как в Amethyst/Pojav: Forge 1.14+ открывает раннее окно через GLFW (у нас его нет), Fabric/Quilt при ошибке запускают отдельный
     // процесс с окном, posix_spawn на Android не работает (нет jspawnhelper), число ядер берём у системы
     cmd.add("-XX:+IgnoreUnrecognizedVMOptions")   // на случай старого Java 8 без -XX:ActiveProcessorCount
@@ -740,7 +741,7 @@ private fun MainActivity.writeLaunchConfig(p: LaunchPlan) {
     val zink = p.zink
     val turnipLib = p.turnipLib
     val cmd = p.cmd
-    val tokForLog = if (BuildConfig.LABS) authToken() else ""
+    val tokForLog = ""
     File(root, "launch_command.txt").writeText((if (tokForLog.length > 8) cmd.map { it.replace(tokForLog, "***") } else cmd).joinToString("\n"))
     val mainIdx = cmd.indexOf(mainName)
     val launch = JSONObject()

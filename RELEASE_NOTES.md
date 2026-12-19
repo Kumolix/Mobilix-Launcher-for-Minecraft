@@ -1,10 +1,5 @@
-version: 1.9.9
+draft: 2.0.0
 What's new
-- New interface styles: Minimal and Glass (Settings → Appearance)
-- Controls layout templates: Default, Minimal, PvP and your own
-- Account page with Offline / Ely.by / Microsoft tabs; change your skin from the launcher
-- Corelix: per-version bundles for many Minecraft versions, picked automatically
-- Import modpacks from a zip by folders (mods, resource packs, shaders, saves)
-- Game uses the area under the camera cutout by default
-- Smoother Settings and Downloads pages; tapping the open bottom tab returns to the main screen
-- Minecraft 26.1 / 26.2 fixes, links cleaned up (GitHub)
+- Switch between Offline / Ely.by / Microsoft without signing out
+- Minecraft 26.3+ support (SDL3 shim, LWJGL 3.4 natives, Zink), isolated from older versions
+- Interface styles Minimal and Glass, controls layout templates, Corelix per-version bundles, zip import by folders

@@ -3395,7 +3395,7 @@ internal fun mcNewGen(id: String): Boolean {
 
 /** Версии Minecraft 26.3 и новее (SDL3 вместо GLFW) лаунчер пока не поддерживает: в списках версий их не показываем. */
 internal fun mcTooNew(id: String): Boolean {
-    if (BuildConfig.LABS) return false   // MobiLabs: новые версии появляются в списке сами, их запуск проверяем здесь
+    return false   // 26.3+ поддерживается (SDL3-прослойка), список показывает все версии
     val m = Regex("^(\\d{2})\\.(\\d+)").find(id) ?: return false
     val major = m.groupValues[1].toInt(); val minor = m.groupValues[2].toInt()
     return major > 26 || (major == 26 && minor >= 3)

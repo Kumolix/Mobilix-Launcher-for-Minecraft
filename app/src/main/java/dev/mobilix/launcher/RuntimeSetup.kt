@@ -111,7 +111,7 @@ internal fun MainActivity.ensureLwjgl(version: String, preferRepo: String? = nul
         return null
     }
     // MobiLabs: нативы для игры 26.3+ лежат в своей папке, всё остальное (включая 26.1/26.2) работает как раньше
-    val newSet = BuildConfig.LABS && newGen && version.startsWith("3.4")
+    val newSet = newGen && version.startsWith("3.4")
     val dir = File(filesDir, if (newSet) "lwjgl-3.4" else "lwjgl")
     fun hasMain() = dir.exists() && dir.walkTopDown().any { it.isFile && it.name == "liblwjgl.so" }
     // нативные библиотеки должны точно совпадать с jar игры (3.2.2 для 1.17–1.18, 3.3.x для остальных)
@@ -122,7 +122,7 @@ internal fun MainActivity.ensureLwjgl(version: String, preferRepo: String? = nul
     if (stale) {
         log("LWJGL: установлена другая версия ('" + (have.ifEmpty { "?" }) + "'), нужна '$want', переустановка")
         // MobiLabs: старый набор удаляется только после успешной загрузки нового (без сети он остаётся рабочим)
-        if (!BuildConfig.LABS) dir.deleteRecursively()
+        dir.deleteRecursively()
     }
     if (!hasMain() || stale) {
         log("Установка LWJGL $version для Android...")
@@ -146,7 +146,7 @@ internal fun MainActivity.ensureLwjgl(version: String, preferRepo: String? = nul
     }
     // в готовых наборах нативов нет liblwjgl_tinyfd.so, а 26.2+ грузит её на старте (без неё «Loading library tinyfd»).
     // Берём из PojavLauncher (библиотека-обёртка: символы Java_org_lwjgl_util_tinyfd_TinyFileDialogs_*, от версии LWJGL не зависит)
-    if (isArm64 && (!BuildConfig.LABS || newSet) && dir.walkTopDown().none { it.isFile && it.name == "liblwjgl_tinyfd.so" }) {
+    if (isArm64 && true && dir.walkTopDown().none { it.isFile && it.name == "liblwjgl_tinyfd.so" }) {
         try {
             val target = File(dir.walkTopDown().first { it.isFile && it.name == "liblwjgl.so" }.parentFile!!, "liblwjgl_tinyfd.so")
             assets.open("natives/arm64-v8a/liblwjgl_tinyfd.so").use { i -> target.outputStream().use { o -> i.copyTo(o) } }
@@ -289,7 +289,7 @@ internal fun MainActivity.ensureRuntime(root: File, javaMajor: Int): File {
     if (local != null) log("Найден локальный архив ${local.name}")
     val archive = local ?: downloadRuntime(root)
     // MobiLabs: распаковываем во временную папку и подменяем старую только после успеха (иначе сбой оставлял без Java)
-    val dst = if (BuildConfig.LABS) File(rt.parentFile, rt.name + ".new") else rt
+    val dst = rt
     dst.deleteRecursively()
     dst.mkdirs()
     log("Распаковка ${archive.name} (${archive.length() / 1024 / 1024} МБ)...")
@@ -316,7 +316,7 @@ internal fun MainActivity.ensureRuntime(root: File, javaMajor: Int): File {
 internal fun MainActivity.ensurePojavRuntime(rt: File, ver: Int): File {
     log("Установка Java $ver для $abiId...")
     // MobiLabs: во временную папку, старый рантайм заменяется только после успешной распаковки
-    val dst = if (BuildConfig.LABS) File(rt.parentFile, rt.name + ".new") else rt
+    val dst = rt
     dst.deleteRecursively(); dst.mkdirs()
     for (n in listOf("pojav-jre$ver-universal.tar.xz", "pojav-jre$ver-bin-$abiId.tar.xz")) {
         val dest = File(dataRoot(), n)

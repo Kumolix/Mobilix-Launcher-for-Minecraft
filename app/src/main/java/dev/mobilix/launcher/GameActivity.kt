@@ -365,7 +365,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
 
     private val tailer = object : Runnable {
         override fun run() {
-            if (BuildConfig.LABS) { tailLabs(this); return }
+            if (getSharedPreferences("launcher", MODE_PRIVATE).getBoolean("lastNewGen", false)) { tailLabs(this); return }
             try {
                 val f = gameLog
                 if (f != null && f.exists()) {
