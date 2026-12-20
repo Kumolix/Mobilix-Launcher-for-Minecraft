@@ -823,8 +823,7 @@ class MainActivity : Activity() {
         val page = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val head = FrameLayout(this).apply { setBackgroundColor(if (newUi()) Color.TRANSPARENT else Th.bar) }
         if (newUi()) {
-            head.addView(TextView(this).apply {
-                text = "‹"; textSize = 26f; setTextColor(Th.accent); gravity = Gravity.CENTER; includeFontPadding = false
+            head.addView(BackChevronView(this).apply {
                 background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Th.chip); setStroke(dp(1), (Th.accent and 0xFFFFFF) or 0x55000000) }
                 setOnClickListener { closePage() }
             }, FrameLayout.LayoutParams(dp(40), dp(40), Gravity.START or Gravity.CENTER_VERTICAL).apply { marginStart = dp(14) })
@@ -832,8 +831,7 @@ class MainActivity : Activity() {
                 text = title; textSize = 24f; setTextColor(Th.text); typeface = Typeface.create("sans-serif-medium", Typeface.BOLD); gravity = Gravity.CENTER_VERTICAL
             }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(56), Gravity.START).apply { marginStart = dp(68) })
         } else {
-            head.addView(TextView(this).apply {
-                text = "‹"; textSize = 34f; setTextColor(Th.accent); gravity = Gravity.CENTER
+            head.addView(BackChevronView(this).apply {
                 setOnClickListener { closePage() }
             }, FrameLayout.LayoutParams(dp(56), dp(56), Gravity.START))
             head.addView(TextView(this).apply {
