@@ -590,3 +590,19 @@ class GlassDrawable(color: Int, private val rad: Float, private val sw: Float, p
     override fun setColorFilter(cf: android.graphics.ColorFilter?) {}
     @Suppress("OVERRIDE_DEPRECATION") override fun getOpacity() = android.graphics.PixelFormat.TRANSLUCENT
 }
+
+
+/** Стрелка «назад» рисуется линией, а не символом шрифта: всегда ровно по центру кнопки. */
+class BackChevronView(ctx: Context) : View(ctx) {
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
+    init { isClickable = true }
+    override fun onDraw(c: Canvas) {
+        val w = width.toFloat(); val h = height.toFloat()
+        val u = minOf(w, h)
+        p.color = Th.accent; p.strokeWidth = u * 0.075f
+        val cx = w / 2f; val cy = h / 2f
+        val a = u * 0.17f
+        val path = android.graphics.Path().apply { moveTo(cx + a * 0.55f, cy - a * 1.15f); lineTo(cx - a * 0.65f, cy); lineTo(cx + a * 0.55f, cy + a * 1.15f) }
+        c.drawPath(path, p)
+    }
+}
