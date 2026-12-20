@@ -1964,6 +1964,23 @@ class MainActivity : Activity() {
         var type = "mod"; var loader = loaderOfProfile(build?.optString("profile") ?: selectedProfile())
         var strict = prefs.getBoolean("catStrict", true)     // фильтр «Совместимость версий»
         var hideDl = prefs.getBoolean("catHideDl", false)    // фильтр «Не показывать скачанное»
+        // поиск по назначению (категории Modrinth): мобы, оружие, оптимизация…
+        val purp = (prefs.getString("catPurp", "") ?: "").split(",").filter { it.isNotEmpty() }.toMutableSet()
+        fun purposes(t: String): List<Triple<String, String, String>> = when (t) {
+            "mod" -> listOf(Triple("mobs", "Мобы", "Mobs"), Triple("equipment", "Оружие и броня", "Weapons & armor"), Triple("optimization", "Оптимизация", "Optimization"),
+                Triple("magic", "Магия", "Magic"), Triple("technology", "Технологии", "Technology"), Triple("adventure", "Приключения", "Adventure"),
+                Triple("worldgen", "Генерация мира", "World generation"), Triple("game-mechanics", "Механики", "Game mechanics"), Triple("food", "Еда", "Food"),
+                Triple("decoration", "Декор", "Decoration"), Triple("storage", "Хранилища", "Storage"), Triple("transportation", "Транспорт", "Transport"),
+                Triple("utility", "Утилиты", "Utility"), Triple("library", "Библиотеки", "Libraries"))
+            "modpack" -> listOf(Triple("adventure", "Приключения", "Adventure"), Triple("combat", "Бой / PvP", "Combat / PvP"), Triple("magic", "Магия", "Magic"),
+                Triple("technology", "Технологии", "Technology"), Triple("lightweight", "Лёгкие", "Lightweight"), Triple("optimization", "Оптимизация", "Optimization"),
+                Triple("quests", "Квесты", "Quests"), Triple("multiplayer", "Мультиплеер", "Multiplayer"))
+            "resourcepack" -> listOf(Triple("combat", "Бой", "Combat"), Triple("realistic", "Реализм", "Realistic"), Triple("cartoon", "Мультяшные", "Cartoon"),
+                Triple("vanilla-like", "Как ваниль", "Vanilla-like"), Triple("modded", "Для модов", "Modded"), Triple("utility", "Утилиты", "Utility"))
+            "shader" -> listOf(Triple("realistic", "Реализм", "Realistic"), Triple("fantasy", "Фэнтези", "Fantasy"), Triple("vanilla-like", "Как ваниль", "Vanilla-like"),
+                Triple("potato", "Слабые ПК", "Low-end PCs"), Triple("cursed", "Странные", "Cursed"))
+            else -> emptyList()
+        }
         var page = 0                                         // страница результатов (с 0)
         var srcRef: View? = null
         var goPage: (Int) -> Unit = {}
@@ -2128,6 +2145,8 @@ class MainActivity : Activity() {
                     if (strict && type != "modpack") facets.put(JSONArray().put("versions:${curBase()}"))
                     facets.put(JSONArray().put("project_type:$type"))
                     if (strict && type == "mod") facets.put(JSONArray().apply { loaderCats(loader).forEach { put("categories:$it") } })
+                    val pl = purposes(type).map { it.first }.filter { it in purp }
+                    if (pl.isNotEmpty()) facets.put(JSONArray().apply { pl.forEach { put("categories:$it") } })
                     val path = "/search?query=" + java.net.URLEncoder.encode(query, "UTF-8") +
                         "&facets=" + java.net.URLEncoder.encode(facets.toString(), "UTF-8") + "&limit=25&offset=${page * 25}&index=" + (if (query.isEmpty()) "downloads" else "relevance")
                     fun searchPath(q: String, f: JSONArray, limit: Int) = "/search?query=" + java.net.URLEncoder.encode(q, "UTF-8") +
@@ -2299,7 +2318,7 @@ class MainActivity : Activity() {
         }
         // кнопка фильтров справа от Fabric/Forge: иконка с ползунками и числом включённых фильтров
         val filt = FilterView(this)
-        fun refreshFilt() { filt.count = (if (strict) 1 else 0) + (if (hideDl) 1 else 0) }
+        fun refreshFilt() { filt.count = (if (strict) 1 else 0) + (if (hideDl) 1 else 0) + purposes(type).count { it.first in purp } }
         refreshFilt()
         filt.setOnClickListener {
             val pane = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -2324,7 +2343,27 @@ class MainActivity : Activity() {
                 tr("Скрывает в результатах то, что уже скачано.", "Hides items you have already downloaded."), hideDl) { v ->
                 hideDl = v; prefs.edit().putBoolean("catHideDl", v).apply(); refreshFilt(); search()
             }
-            MobDialog(this).setTitle(tr("Фильтры", "Filters")).setView(pane)
+            val pl = if (source == "modrinth") purposes(type) else emptyList()
+            if (pl.isNotEmpty()) {
+                pane.addView(TextView(this).apply { text = tr("Назначение", "Purpose"); textSize = 13f; setTextColor(Th.dim); setPadding(0, dp(4), 0, dp(6)) })
+                pl.chunked(2).forEach { rowItems ->
+                    val rowL = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                    rowItems.forEach { (id, ru, en) ->
+                        val b = TextView(this).apply {
+                            textSize = 13f; setTextColor(Th.chipText); gravity = Gravity.CENTER; setPadding(dp(8), dp(10), dp(8), dp(10))
+                            fun paint() { setBackgroundColor(if (id in purp) Th.act else Th.chip); text = (if (id in purp) "✓ " else "") + tr(ru, en) }
+                            paint()
+                            setOnClickListener {
+                                if (id in purp) purp.remove(id) else purp.add(id)
+                                prefs.edit().putString("catPurp", purp.joinToString(",")).apply(); paint(); refreshFilt(); search()
+                            }
+                        }
+                        rowL.addView(b, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(dp(2), dp(2), dp(2), dp(2)) })
+                    }
+                    pane.addView(rowL)
+                }
+            }
+            MobDialog(this).setTitle(tr("Фильтры", "Filters")).setView(ScrollView(this).apply { addView(pane) })
                 .setPositiveButton(tr("Готово", "Done"), null).show()
         }
         val filterRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
