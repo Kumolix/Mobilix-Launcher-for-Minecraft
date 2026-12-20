@@ -54,9 +54,21 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
     private val handler = Handler(Looper.getMainLooper())
     private var gameLog: File? = null
 
+    private val statsTick = Handler(Looper.getMainLooper())
+    override fun onDestroy() {
+        statsTick.removeCallbacksAndMessages(null)
+        if (mode == "game") Stats.touch(this)
+        super.onDestroy()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         mode = intent.getStringExtra("mode") ?: "game"
+        if (mode == "game") {
+            val sp = getSharedPreferences("launcher", MODE_PRIVATE)
+            Stats.begin(this, sp.getString("lastMc", "") ?: "", sp.getString("lastLd", "") ?: "")
+            statsTick.postDelayed(object : Runnable { override fun run() { Stats.touch(this@GameActivity); statsTick.postDelayed(this, 60000) } }, 60000)
+        }
         if (mode == "installer") {
             // окно установщика открывается один раз за попытку. Если систему убила процесс, она может открыть окно заново:
             // повторно ничего не запускаем, а сообщаем лаунчеру, чтобы он перешёл к следующей попытке (иначе чёрный экран мигает по кругу)

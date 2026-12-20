@@ -100,7 +100,7 @@ class MainActivity : Activity() {
     private lateinit var drawer: LinearLayout
     private lateinit var scrim: View
     private lateinit var pageLayer: FrameLayout
-    private lateinit var rootFrame: FrameLayout
+    internal lateinit var rootFrame: FrameLayout
     private lateinit var menuWipe: TextView
     private var drawerW = 0
     private var drawerOpen = false
@@ -731,6 +731,16 @@ class MainActivity : Activity() {
         pageLayer = FrameLayout(this).apply { visibility = View.GONE }
         rootFrame.addView(pageLayer, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT).apply { if (navBottom() && !land) bottomMargin = dp(if (newUi()) 76 else 57) })
 
+        if (wrapAvail()) {
+            // звезда «Итоги года» над кнопкой эффектов (20 декабря – 5 января); мигает до первого открытия
+            val star = TextView(this).apply {
+                text = "★"; textSize = 22f; setTextColor(Th.accent); gravity = Gravity.CENTER
+                background = GradientDrawable().apply { setColor(Th.drawer); setStroke(dp(2), Th.accent); cornerRadius = dp(8).toFloat() }
+                setOnClickListener { clearAnimation(); alpha = 1f; openWrapped() }
+                if (!wrapSeen()) startAnimation(android.view.animation.AlphaAnimation(1f, 0.25f).apply { duration = 700; repeatMode = android.view.animation.Animation.REVERSE; repeatCount = android.view.animation.Animation.INFINITE })
+            }
+            skinBox.addView(star, FrameLayout.LayoutParams(dp(40), dp(40), Gravity.END or Gravity.BOTTOM).apply { marginEnd = dp(10); bottomMargin = dp(if (season() != null) 58 else 10) })
+        }
         season()?.let { sn ->
             // временная кнопка эффектов у скина: есть только в праздничную неделю
             val btn = FrameLayout(this).apply {
@@ -2769,7 +2779,7 @@ class MainActivity : Activity() {
         throw RuntimeException(lastErr)
     }
 
-    private fun skinFile(): File? {
+    internal fun skinFile(): File? {
         val c = File(filesDir, "skin_custom.png")
         if (c.exists()) return c
         val d = File(filesDir, "skin_default.png")
@@ -2845,7 +2855,7 @@ class MainActivity : Activity() {
         for (i in 0 until maxOf(x.size, y.size)) { r = x.getOrElse(i) { 0 }.compareTo(y.getOrElse(i) { 0 }); if (r != 0) break }
         r
     }
-    private fun loaderOfProfile(p: String) = when {
+    internal fun loaderOfProfile(p: String) = when {
         p.startsWith("neoforge-") -> "neoforge"; p.startsWith("quilt-loader-") -> "quilt"; p.contains("forge", true) -> "forge"; else -> "fabric"
     }
     /** Категории Modrinth для загрузчика: Quilt запускает и моды Fabric. */

@@ -482,7 +482,7 @@ private fun MainActivity.prepareRuntime(p: LaunchPlan) {
     if (oldGl && (rendPref == 1 || rendPref == 2)) log("Версии до 1.17 работают только через gl4es, выбор рендерера игнорируется.")
     // Zink (только MobiLabs): Mesa OSMesa + Vulkan-драйвер телефона, рисует в буфер окна; пока для 1.17+ (OpenGL core)
     val turnip = turnipOk && rendPref == 5 && !oldGl
-    prefs.edit().putBoolean("lastNewGen", mcNewGen(p.baseVer)).apply()
+    prefs.edit().putBoolean("lastNewGen", mcNewGen(p.baseVer)).putString("lastMc", p.baseVer).putString("lastLd", if (p.child == null) "vanilla" else loaderOfProfile(profile)).apply()
     // 26.3+: MobileGlues не переваривает GLSL новой графики (шейдеры не компилируются), поэтому в Labs принудительно Zink
     val forceZink = mcNewGen(p.baseVer) && zinkOk && !oldGl && rendPref != 4 && !turnip
     val zink = zinkOk && (rendPref == 4 || turnip || forceZink) && !oldGl
