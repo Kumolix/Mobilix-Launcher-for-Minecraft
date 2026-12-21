@@ -333,7 +333,7 @@ private class TwinkleView(ctx: android.content.Context) : View(ctx) {
     override fun onDraw(c: Canvas) {
         val t = (System.nanoTime() - t0) / 1e9f; val d = resources.displayMetrics.density
         for (i in xs.indices) {
-            val a = (0.5f + 0.5f * Math.sin(t * sp[i] + ph[i]).toFloat())
+            val a = (0.5f + 0.5f * Math.sin((t * sp[i] + ph[i]).toDouble()).toFloat())
             p.color = Color.WHITE; p.alpha = (a * 190).toInt()
             val x = xs[i] * width; val y = ys[i] * height; val r = sz[i] * d * (0.6f + 0.6f * a)
             c.drawCircle(x, y, r * 0.55f, p)
