@@ -1,6 +1,6 @@
 {
- "downloads": 52,
- "updated": "2026-12-20T09:31:51Z",
+ "downloads": 56,
+ "updated": "2026-12-21T10:50:23Z",
  "releases": [
   {
    "tag_name": "APK-1.9.9",
@@ -12,7 +12,7 @@
     {
      "name": "Mobilix-launcher-v-1.9.9.apk",
      "size": 42330993,
-     "download_count": 8,
+     "download_count": 12,
      "browser_download_url": "https://github.com/Kumolix/Mobilix-Launcher-for-Minecraft/releases/download/APK-1.9.9/Mobilix-launcher-v-1.9.9.apk"
     }
    ]
