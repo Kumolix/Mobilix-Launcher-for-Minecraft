@@ -736,8 +736,12 @@ class MainActivity : Activity() {
             val star = TextView(this).apply {
                 text = "★"; textSize = 22f; setTextColor(Th.accent); gravity = Gravity.CENTER
                 background = GradientDrawable().apply { setColor(Th.drawer); setStroke(dp(2), Th.accent); cornerRadius = dp(8).toFloat() }
-                setOnClickListener { clearAnimation(); alpha = 1f; openWrapped() }
-                if (!wrapSeen()) startAnimation(android.view.animation.AlphaAnimation(1f, 0.25f).apply { duration = 700; repeatMode = android.view.animation.Animation.REVERSE; repeatCount = android.view.animation.Animation.INFINITE })
+                setOnClickListener { (tag as? android.animation.ObjectAnimator)?.cancel(); scaleX = 1f; scaleY = 1f; alpha = 1f; openWrapped() }
+                if (!wrapSeen()) {
+                    val pulse = android.animation.ObjectAnimator.ofPropertyValuesHolder(this, android.animation.PropertyValuesHolder.ofFloat("scaleX", 1f, 1.22f), android.animation.PropertyValuesHolder.ofFloat("scaleY", 1f, 1.22f), android.animation.PropertyValuesHolder.ofFloat("alpha", 1f, 0.55f))
+                        .apply { duration = 650; repeatMode = android.animation.ValueAnimator.REVERSE; repeatCount = android.animation.ValueAnimator.INFINITE }
+                    pulse.start(); tag = pulse
+                }
             }
             skinBox.addView(star, FrameLayout.LayoutParams(dp(40), dp(40), Gravity.END or Gravity.BOTTOM).apply { marginEnd = dp(10); bottomMargin = dp(if (season() != null) 58 else 10) })
         }
