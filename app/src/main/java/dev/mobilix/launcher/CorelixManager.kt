@@ -57,11 +57,9 @@ private fun sha256Of(f: File): String {
 internal fun parseCorelixVersions(text: String): List<String> =
     text.lineSequence().map { it.substringBefore('#').trim() }.filter { it.matches(Regex("[0-9][0-9A-Za-z._-]{0,15}")) }.distinct().toList()
 
-/** Версии, для которых Corelix доступен: список из последнего скачанного релиза (до первой загрузки списка: запасная версия). */
-internal fun MainActivity.corelixSupported(): Set<String> {
-    val saved = prefs.getString("corelixMc", null)
-    return if (saved == null) setOf(CorelixManager.DEFAULT_MC) else parseCorelixVersions(saved.replace(',', '\n')).toSet()
-}
+/** Версии, для которых Corelix доступен: список из corelix-versions.txt; пока его не удалось получить, запасная версия. */
+internal fun MainActivity.corelixSupported(): Set<String> =
+    parseCorelixVersions((prefs.getString("corelixMc", "") ?: "").replace(',', '\n')).toSet().ifEmpty { setOf(CorelixManager.DEFAULT_MC) }
 
 /** Есть ли уже скачанный бандл Corelix (кеш по тегу). */
 internal fun MainActivity.corelixCached(): Boolean {
@@ -88,7 +86,10 @@ private fun unzipSafe(zip: File, dest: File) {
 
 private class CorelixRelease(val tag: String, val urls: Map<String, String>)
 
-private fun fetchCorelixRelease(): CorelixRelease {
+private fun fetchCorelixRelease(): CorelixRelease =
+    try { fetchCorelixReleaseApi() } catch (e: Exception) { fetchCorelixReleaseDirect() ?: throw e }
+
+private fun fetchCorelixReleaseApi(): CorelixRelease {
     val rel = JSONObject(httpText("https://api.github.com/repos/${CorelixManager.REPO}/releases/latest"))
     val tag = rel.getString("tag_name")
     if (!tag.matches(Regex("[A-Za-z0-9._-]{1,40}"))) throw java.io.IOException("bad tag")
@@ -98,11 +99,25 @@ private fun fetchCorelixRelease(): CorelixRelease {
     return CorelixRelease(tag, urls)
 }
 
-/** Обновляет список версий из corelix-versions.txt релиза (если файла нет, прежний список остаётся). */
+/** Запасной путь без API (у него лимит запросов на IP, под VPN часто исчерпан): тег из редиректа, ссылки по известным именам. */
+private fun fetchCorelixReleaseDirect(): CorelixRelease? = try {
+    val c = URL("https://github.com/${CorelixManager.REPO}/releases/latest").openConnection() as HttpURLConnection
+    c.connectTimeout = 6000
+    c.readTimeout = 10000
+    c.instanceFollowRedirects = false
+    val location = try { c.getHeaderField("Location") } finally { c.disconnect() }
+    val tag = location?.substringAfter("/releases/tag/", "") ?: ""
+    if (!tag.matches(Regex("[A-Za-z0-9._-]{1,40}"))) null else {
+        val names = listOf(CorelixManager.BUNDLE, CorelixManager.FABRICORE).flatMap { listOf(it, "$it.sha256") } + CorelixManager.VERSIONS
+        CorelixRelease(tag, names.associateWith { "https://github.com/${CorelixManager.REPO}/releases/download/$tag/$it" })
+    }
+} catch (_: Exception) { null }
+
+/** Обновляет список версий из corelix-versions.txt релиза (если файл не получен или пуст, прежний список остаётся). */
 private fun MainActivity.storeCorelixVersions(r: CorelixRelease) {
     val u = r.urls[CorelixManager.VERSIONS] ?: return
-    val list = parseCorelixVersions(httpText(u))
-    prefs.edit().putString("corelixMc", list.joinToString(",")).apply()
+    val list = try { parseCorelixVersions(httpText(u)) } catch (_: Exception) { return }
+    if (list.isNotEmpty()) prefs.edit().putString("corelixMc", list.joinToString(",")).apply()
 }
 
 /** Скачивает файл релиза и сверяет с .sha256. */
