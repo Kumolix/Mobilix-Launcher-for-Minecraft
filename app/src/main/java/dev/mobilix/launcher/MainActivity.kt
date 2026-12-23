@@ -1531,6 +1531,10 @@ class MainActivity : Activity() {
         col.addView(chipRow(listOf(tr("Авто", "Auto"), tr("Вручную", "Manual")), if (prefs.getBoolean("modDlManual", false)) 1 else 0) { i -> prefs.edit().putBoolean("modDlManual", i == 1).apply() })
         col.addView(note(tr("Авто: лаунчер сам берёт свежую версию под вашу игру и загрузчик. Вручную: при скачивании открывается список версий мода (совместимые отмечены ✓), вы выбираете нужную.",
             "Auto: the launcher picks the latest version for your game and loader. Manual: a list of the mod's versions opens when you download (compatible ones marked ✓) and you pick the one you need.")))
+        col.addView(TextView(this).apply { text = tr("Fabric-моды (FabriCore)", "Fabric mods (FabriCore)"); setTextColor(Th.text); setPadding(0, dp(14), 0, dp(6)) })
+        col.addView(chipRow(listOf(tr("Выкл", "Off"), tr("Вкл", "On")), if (prefs.getBoolean("fabricore", false)) 1 else 0) { i -> prefs.edit().putBoolean("fabricore", i == 1).apply() })
+        col.addView(note(tr("Позволяет Corelix загружать Fabric-моды. Файл FabriCore скачивается отдельно и только когда настройка включена. Действует со следующего запуска.",
+            "Lets Corelix load Fabric mods. The FabriCore file is downloaded separately and only when enabled. Applies on next launch.")))
         if (modern) col = colC                  // новый интерфейс: «Управление»
         col.addView(TextView(this).apply { text = tr("Скрыть системные кнопки в игре", "Hide system buttons in game"); setTextColor(Th.text); setPadding(0, dp(14), 0, dp(6)) })
         col.addView(chipRow(listOf(tr("Выкл", "Off"), tr("Вкл", "On")), if (prefs.getBoolean("hideSys", false)) 1 else 0) { i ->
