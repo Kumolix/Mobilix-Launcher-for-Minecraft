@@ -83,7 +83,8 @@ private fun MainActivity.headIcon(sizeDp: Int): View {
         p.color = Color.parseColor("#8a5a3a"); c.drawRect(3f, 6f, 5f, 7f, p)
     }
     val big = Bitmap.createScaledBitmap(bmp, 160, 160, false)
-    return ImageView(this).apply { setImageBitmap(big); scaleType = ImageView.ScaleType.FIT_CENTER; layoutParams = LinearLayout.LayoutParams(dp(sizeDp), dp(sizeDp)) }
+    return ImageView(this).apply { setImageBitmap(big); scaleType = ImageView.ScaleType.FIT_CENTER; layoutParams = LinearLayout.LayoutParams(dp(sizeDp), dp(sizeDp))
+        outlineProvider = object : android.view.ViewOutlineProvider() { override fun getOutline(v: View, o: android.graphics.Outline) { o.setRoundRect(0, 0, v.width, v.height, v.width * 0.16f) } }; clipToOutline = true }
 }
 
 private fun fmtDur(c: MainActivity, sec: Long): String {
@@ -96,7 +97,7 @@ internal fun MainActivity.openWrapped() {
     prefs.edit().putBoolean("wrapSeen$yr", true).apply()
     val g = Stats.aggregate(this)
     skinCache = try { skinFile()?.let { BitmapFactory.decodeFile(it.path) } } catch (_: Exception) { null }
-    val layer = FrameLayout(this).apply { setBackgroundColor(Th.bg); isClickable = true }
+    val layer = FrameLayout(this).apply { setBackgroundColor(Th.bg); isClickable = true; clipChildren = false }
     rootFrame.addView(layer, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
     val tl = tr("Данные с ", "Data from ")
     fun date(sec: Long) = java.text.SimpleDateFormat("d MMM", java.util.Locale.getDefault()).format(java.util.Date(sec * 1000))
@@ -109,7 +110,8 @@ internal fun MainActivity.openWrapped() {
         layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(top); leftMargin = dp(24); rightMargin = dp(24) }
     }
     fun blob(inner: View?, sizeDp: Int = 150, dim: Boolean = false) = FrameLayout(this).apply {
-        addView(BlobView(this@openWrapped, dim), FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        clipChildren = false; clipToPadding = false
+        addView(BlobView(this@openWrapped, dim), FrameLayout.LayoutParams((dp(sizeDp) * 1.8f).toInt(), (dp(sizeDp) * 1.8f).toInt(), Gravity.CENTER))
         if (inner != null) {
             val ring = FrameLayout(this@openWrapped).apply { background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Th.bg) } }
             addView(ring, FrameLayout.LayoutParams((dp(sizeDp) * 0.62f).toInt(), (dp(sizeDp) * 0.62f).toInt(), Gravity.CENTER))
@@ -149,9 +151,9 @@ internal fun MainActivity.openWrapped() {
     fun q(a: String, b: String? = null) = Slide(1700) { it.addView(tv(a, 22f, Th.text, true)); if (b != null) it.addView(tv(b, 28f, Th.accent, true)) }
     slides.add(Slide(2800) { it.addView(blob(null, 150, true)); it.addView(tv(tr("Собираем твой год…", "Putting your year together…"), 20f, Th.dim, true)) })
     if (g.totalSec < 60) {
-        slides.add(Slide(0) { it.addView(blob(headIcon(110))); it.addView(tv(tr("Пока мало данных", "Not enough data yet"), 26f, Th.text, true)); it.addView(tv(tr("Сыграйте немного — статистика начала вестись с обновления 2.0.0.", "Play a bit — stats started with 2.0.0."), 14f, Th.dim)) })
+        slides.add(Slide(0) { it.addView(blob(headIcon(72))); it.addView(tv(tr("Пока мало данных", "Not enough data yet"), 26f, Th.text, true)); it.addView(tv(tr("Сыграйте немного — статистика начала вестись с обновления 2.0.0.", "Play a bit — stats started with 2.0.0."), 14f, Th.dim)) })
     } else {
-        slides.add(Slide(0) { it.addView(blob(headIcon(110))); it.addView(tv(tr("Привет, ", "Hi, ") + nick + "!", 16f, Th.dim)); it.addView(tv(tr("Твой год", "Your year"), 30f, Th.text, true)); it.addView(tv(tr("в Minecraft $yr", "in Minecraft $yr"), 26f, Th.accent, true)); it.addView(tv(tr("Нажми справа, чтобы листать", "Tap the right side to continue"), 13f, Th.dim, false, 22)) })
+        slides.add(Slide(0) { it.addView(blob(headIcon(72))); it.addView(tv(tr("Привет, ", "Hi, ") + nick + "!", 16f, Th.dim)); it.addView(tv(tr("Твой год", "Your year"), 30f, Th.text, true)); it.addView(tv(tr("в Minecraft $yr", "in Minecraft $yr"), 26f, Th.accent, true)); it.addView(tv(tr("Нажми справа, чтобы листать", "Tap the right side to continue"), 13f, Th.dim, false, 22)) })
         slides.add(q(tr("Сколько ты провёл в игре?", "How long did you play?")))
         slides.add(Slide(6500) { it.addView(blob(pxIcon("clock", 78), 130)); it.addView(count(g.totalSec, { v -> fmtDur(this, v) })); it.addView(tv(tr("в игре за это время", "in game"), 15f, Th.dim)); it.addView(tv(tr("В среднем по ", "Average ") + fmtDur(this, g.avgSec) + tr(" за запуск · ", " per session · ") + g.sessions + tr(" запусков", " sessions"), 12f, Th.dim)) })
         slides.add(Slide(7000) { it.addView(tv(tr("Любимая версия", "Favourite version"), 18f, Th.text, true)); it.addView(blob(pxIcon("star", 78), 130)); it.addView(tv(g.favVersion, 44f, Th.text, true)); it.addView(bars(g.versions) { x -> x.name }) })
@@ -191,9 +193,10 @@ internal fun MainActivity.openWrapped() {
     val seg = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
     val bars = ArrayList<SegBar>()
     for (k in 1 until slides.size) { val pb = SegBar(this); bars.add(pb); seg.addView(pb, LinearLayout.LayoutParams(0, dp(4), 1f).apply { setMargins(dp(2), 0, dp(2), 0) }) }
-    layer.addView(TwinkleView(this), FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-    val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER }
+    layer.addView(TwinkleView(this, 46, 7), FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+    val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; clipChildren = false; clipToPadding = false }
     layer.addView(body, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT).apply { topMargin = dp(60); bottomMargin = dp(48) })
+    layer.addView(TwinkleView(this, 16, 31), FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
     layer.addView(seg, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(4), Gravity.TOP).apply { topMargin = dp(40); leftMargin = dp(10); rightMargin = dp(10) })
     layer.addView(TextView(this).apply { text = "MOBILIX"; textSize = 15f; letterSpacing = 0.22f; typeface = Typeface.create("sans-serif-black", Typeface.NORMAL)
         setTextColor(Th.accent); post { paint.shader = LinearGradient(0f, 0f, width.toFloat(), 0f, intArrayOf(Th.accent, Color.WHITE, Th.accent), null, Shader.TileMode.CLAMP); invalidate() } }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.START).apply { topMargin = dp(54); marginStart = dp(16) })
@@ -295,7 +298,7 @@ private class BlobView(ctx: android.content.Context, val dim: Boolean) : View(ct
     override fun onDraw(c: Canvas) {
         val t = (System.nanoTime() - t0) / 1e9f
         val w = width.toFloat(); val h = height.toFloat(); val cx = w / 2; val cy = h / 2
-        val base = minOf(w, h) / 2f * 0.82f
+        val base = minOf(w, h) / 1.8f / 2f * 0.82f
         val pulse = 1f + 0.05f * Math.sin(t * 1.7).toFloat()
         val n = 8
         val pts = Array(n) { k ->
@@ -324,10 +327,11 @@ private class BlobView(ctx: android.content.Context, val dim: Boolean) : View(ct
 }
 
 /** Мерцающие звёздочки на фоне. */
-private class TwinkleView(ctx: android.content.Context) : View(ctx) {
-    private val rnd = java.util.Random(7)
-    private val xs = FloatArray(46) { rnd.nextFloat() }; private val ys = FloatArray(46) { rnd.nextFloat() }
-    private val ph = FloatArray(46) { rnd.nextFloat() * 6.28f }; private val sp = FloatArray(46) { 0.8f + rnd.nextFloat() * 1.8f }; private val sz = FloatArray(46) { 1.5f + rnd.nextFloat() * 3.5f }
+private class TwinkleView(ctx: android.content.Context, n: Int, seed: Long) : View(ctx) {
+    private val rnd = java.util.Random(seed)
+    private val xs = FloatArray(n) { rnd.nextFloat() }; private val ys = FloatArray(n) { rnd.nextFloat() }
+    private val ph = FloatArray(n) { rnd.nextFloat() * 6.28f }; private val sp = FloatArray(n) { 0.8f + rnd.nextFloat() * 1.8f }; private val sz = FloatArray(n) { 1.5f + rnd.nextFloat() * 3.5f }
+    init { isClickable = false }
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
     private val t0 = System.nanoTime()
     override fun onDraw(c: Canvas) {
