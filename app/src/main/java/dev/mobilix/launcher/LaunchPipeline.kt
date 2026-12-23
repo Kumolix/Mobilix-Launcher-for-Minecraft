@@ -714,7 +714,8 @@ private fun MainActivity.buildJvmCommand(p: LaunchPlan) {
     if (cx != null) {
         cmd.add("-Dcorelix.platform=mobile")
         cmd.add("-Dcorelix.libs=${cx.libs.path}")
-        cmd.add("-Dcorelix.mods=${cx.mods.path}")
+        cmd.add("-Dcorelix.mods=${cx.modsArg()}")
+        cmd.add("-Dcorelix.mc=${p.baseVer}")
         cmd.add("-Dcorelix.mappings=${p.corelixMappings!!.path}")
         cmd.add("-Dcorelix.cache=${File(filesDir, "corelix/cache").path}")
         cmd.add("-Dcorelix.mainClass=$realMain")
