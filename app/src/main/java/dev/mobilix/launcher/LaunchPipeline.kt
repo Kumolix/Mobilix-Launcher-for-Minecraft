@@ -615,7 +615,7 @@ private fun MainActivity.buildLaunchArgs(p: LaunchPlan) {
 private fun MainActivity.prepareCorelix(p: LaunchPlan) {
     p.corelix = null
     if (!p.profile.startsWith("corelix-")) return
-    if (p.legacy || p.oldGl || p.oldForge || p.preAwt) {
+    if (p.legacy || p.oldForge || p.preAwt) {
         log(tr("Corelix: версия ${p.baseVer} не поддерживается, запускаю ванильную игру.", "Corelix: version ${p.baseVer} is not supported, launching vanilla."))
         return
     }
@@ -714,7 +714,7 @@ private fun MainActivity.buildJvmCommand(p: LaunchPlan) {
     if (cx != null) {
         cmd.add("-Dcorelix.platform=mobile")
         cmd.add("-Dcorelix.libs=${cx.libs.path}")
-        cmd.add("-Dcorelix.mods=${cx.modsArg()}")
+        cmd.add("-Dcorelix.mods=${cx.mods.path}")
         cmd.add("-Dcorelix.mc=${p.baseVer}")
         cmd.add("-Dcorelix.mappings=${p.corelixMappings!!.path}")
         cmd.add("-Dcorelix.cache=${File(filesDir, "corelix/cache").path}")
