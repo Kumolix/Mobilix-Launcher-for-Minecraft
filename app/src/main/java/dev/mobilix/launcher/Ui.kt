@@ -1,5 +1,6 @@
 package dev.mobilix.launcher
 
+import android.os.Build
 import android.app.Dialog
 import android.content.Context
 import android.content.DialogInterface
@@ -141,6 +142,26 @@ private class MaxHeightScroll(ctx: Context, private val maxH: Int) : ScrollView(
     }
 }
 
+private var blurred = 0
+
+/** Под маленьким окном — лёгкое размытие вместо затемнения (Android 12+; на старых остаётся слабое затемнение). */
+private fun blurBehind(d: Dialog, ctx: Context) {
+    val win = d.window ?: return
+    val page = (ctx as? android.app.Activity)?.window?.decorView
+    if (Build.VERSION.SDK_INT < 31 || page == null) { win.setDimAmount(0.3f); return }
+    win.setDimAmount(0.08f)
+    val r = 4f * ctx.resources.displayMetrics.density
+    blurred++
+    page.setRenderEffect(android.graphics.RenderEffect.createBlurEffect(r, r, android.graphics.Shader.TileMode.CLAMP))
+    win.decorView.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+        override fun onViewAttachedToWindow(v: View) {}
+        override fun onViewDetachedFromWindow(v: View) {
+            v.removeOnAttachStateChangeListener(this)
+            if (--blurred <= 0) { blurred = 0; page.setRenderEffect(null) }
+        }
+    })
+}
+
 /** Окно в стиле лаунчера вместо системного AlertDialog: тот же набор методов, зелёная рамка, плавное появление. */
 class MobDialog(private val ctx: Context) {
     private class B(val text: CharSequence, val l: DialogInterface.OnClickListener?)
@@ -234,6 +255,7 @@ class MobDialog(private val ctx: Context) {
         d.setOnCancelListener(cancelListener)
         card.alpha = 0f; card.translationY = dp(24).toFloat()
         d.show()
+        blurBehind(d, ctx)
         card.animate().alpha(1f).translationY(0f).setDuration(180).start()
         return d
     }

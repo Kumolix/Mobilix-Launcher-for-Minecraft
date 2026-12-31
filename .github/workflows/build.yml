@@ -223,6 +223,7 @@ jobs:
         with:
           name: ${{ env.NAME }}
           path: out/*.apk
+          retention-days: 7
 
       - name: GitHub release (important versions only)
         if: env.SIGNED_OK == 'yes'
@@ -272,4 +273,5 @@ jobs:
         with:
           name: MobiLabs
           path: labs-out/*.apk
+          retention-days: 7
           if-no-files-found: ignore

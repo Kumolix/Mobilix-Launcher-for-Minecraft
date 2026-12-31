@@ -96,25 +96,7 @@ internal fun MainActivity.cmpVer(a: String, b: String): Int {
     return 0
 }
 
-internal fun MainActivity.rangeHit(range: String, ver: String): Boolean = range.split("||").any { part ->
-    part.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }.all { c ->
-        when {
-            c == "*" -> true
-            c.startsWith(">=") -> cmpVer(ver, c.drop(2)) >= 0
-            c.startsWith("<=") -> cmpVer(ver, c.drop(2)) <= 0
-            c.startsWith(">") -> cmpVer(ver, c.drop(1)) > 0
-            c.startsWith("<") -> cmpVer(ver, c.drop(1)) < 0
-            c.startsWith("=") -> cmpVer(ver, c.drop(1)) == 0
-            c.startsWith("~") || c.startsWith("^") -> cmpVer(ver, c.drop(1)) >= 0
-            c.contains('x') || c.contains('*') -> {
-                val pre = c.split('.').takeWhile { it != "x" && it != "*" }
-                val vp = ver.substringBefore('+').split('.')
-                pre.indices.all { vp.getOrNull(it) == pre[it] }
-            }
-            else -> cmpVer(ver, c) == 0
-        }
-    }
-}
+internal fun MainActivity.rangeHit(range: String, ver: String): Boolean = fabricRange(range, ver)
 
 internal fun MainActivity.fabricInfo(jar: File): JSONObject? = try {
     java.util.zip.ZipFile(jar).use { z -> z.getEntry("fabric.mod.json")?.let { JSONObject(z.getInputStream(it).bufferedReader().readText()) } }
@@ -166,21 +148,57 @@ internal fun MainActivity.autoUpdateMods(gameDir: File, loader: String?, baseVer
             return name
         }
         var updated = 0; var added = 0
+        val modsDir = File(gameDir, "mods")
+        // заменённые файлы откладываются, а не удаляются: если после обновления что-то не сойдётся, мод вернётся
+        val backup = File(cacheDir, "mods-before-update").also { it.deleteRecursively(); it.mkdirs() }
+        class Swap(val id: String, val old: String, val new: String, val rec: JSONObject, val oldMeta: ModMeta?)
+        val swaps = ArrayList<Swap>()
+        val kept = LinkedHashMap<String, String>() // id -> почему оставлена старая версия
         val noVersion = ArrayList<String>(); val noDeps = ArrayList<String>()
-        for (id in ids.take(40)) {
+        fun fileOf(v: JSONObject): String {
+            val files = v.getJSONArray("files")
+            for (i in 0 until files.length()) if (files.getJSONObject(i).optBoolean("primary")) return files.getJSONObject(i).getString("filename")
+            return files.getJSONObject(0).getString("filename")
+        }
+        /** Ставит самую новую версию, не ломающую другие моды. Возвращает поставленную версию или текущую. */
+        fun update(id: String, rec: JSONObject, vers: JSONArray, title: String): JSONObject? {
+            val old = rec.optString("f")
+            val cur = File(modsDir, old)
+            val oldMeta = readModMeta(cur)
+            kept.remove(id)
+            for (k in 0 until minOf(vers.length(), 5)) {
+                val v = vers.getJSONObject(k)
+                val name = fileOf(v)
+                if (name == old) return v
+                val dest = File(modsDir, name)
+                val fresh = !dest.exists()
+                val before = index.optJSONObject(id)
+                if (fetch(id, v, title) == null) return null
+                val newMeta = readModMeta(dest)
+                val by = if (oldMeta != null && newMeta != null) neededBy(modJars(modsDir), oldMeta, newMeta, setOf(old, name)) else emptyList()
+                if (by.isNotEmpty()) {
+                    if (fresh) dest.delete()
+                    index.put(id, before)
+                    kept[id] = "$title (${by.joinToString(", ")})"
+                    continue
+                }
+                if (cur.renameTo(File(backup, old))) swaps.add(Swap(id, old, name, rec, oldMeta)) else cur.delete()
+                updated++
+                return v
+            }
+            return null
+        }
+        // два прохода: после первого мод, державший старую версию, мог сам обновиться
+        for (pass in 0..1) for (id in if (pass == 0) ids.take(40) else kept.keys.toList()) {
             if (System.currentTimeMillis() - t0 > 40000) { log("Автообновление модов: остановлено по времени"); break }
             val rec = index.optJSONObject(id) ?: continue
             if (rec.optString("t") != "mod") continue
-            val cur = File(gameDir, "mods/" + rec.optString("f"))
-            if (!cur.exists()) continue
+            if (!File(modsDir, rec.optString("f")).exists()) continue
             val title = rec.optString("n", id)
             try {
                 val vers = prefetch[id]?.get() ?: versionsFor(id)
                 if (vers.length() == 0) { noVersion.add(title); continue }
-                val v = vers.getJSONObject(0)
-                val old = rec.optString("f")
-                val nn = fetch(id, v, title)
-                if (nn != null && nn != old) { cur.delete(); updated++ }
+                val v = update(id, rec, vers, title) ?: continue
                 val deps = v.optJSONArray("dependencies")
                 if (deps != null) for (k in 0 until deps.length()) {
                     val d = deps.getJSONObject(k)
@@ -197,6 +215,20 @@ internal fun MainActivity.autoUpdateMods(gameDir: File, loader: String?, baseVer
                 }
             } catch (_: Exception) {}
         }
+        // обновлённый мод требует версию другого мода, которой нет: возвращаем прежний файл
+        val jarsNow = modJars(modsDir)
+        for (w in swaps) {
+            val newMeta = readModMeta(File(modsDir, w.new)) ?: continue
+            val oldMeta = w.oldMeta ?: continue
+            if (!brokenByUpdate(jarsNow, oldMeta, newMeta, setOf(w.old, w.new))) continue
+            if (File(backup, w.old).renameTo(File(modsDir, w.old))) {
+                File(modsDir, w.new).delete()
+                index.put(w.id, w.rec)
+                updated--
+                kept[w.id] = w.rec.optString("n", w.id)
+            }
+        }
+        backup.deleteRecursively()
         // несовместимые пары (например Sodium 0.6.13 ломает Iris < 1.8.7): откатываем «нарушителя» на более старую версию
         if (loader == "fabric") {
             val modsDir = File(gameDir, "mods")
@@ -226,6 +258,9 @@ internal fun MainActivity.autoUpdateMods(gameDir: File, loader: String?, baseVer
                         val v2 = br?.opt(target)
                         val rs = if (v2 == null) emptyList() else if (v2 is JSONArray) (0 until v2.length()).map { v2.getString(it) } else listOf(v2.toString())
                         if (rs.any { rangeHit(it, tv) }) continue
+                        val was = readModMeta(badFile)
+                        val cand = readModMeta(tmp)
+                        if (was != null && cand != null && neededBy(modJars(modsDir), was, cand, setOf(badFile.name, f.getString("filename"))).isNotEmpty()) continue
                         val dest = File(modsDir, f.getString("filename"))
                         tmp.copyTo(dest, true); tmp.delete(); badFile.delete()
                         index.put(pid, JSONObject().put("t", "mod").put("f", dest.name).put("n", title).put("l", loader).put("v", baseVer))
@@ -240,6 +275,7 @@ internal fun MainActivity.autoUpdateMods(gameDir: File, loader: String?, baseVer
         if (updated > 0 || added > 0) log("Автообновление модов: обновлено $updated, докачано зависимостей $added")
         val warn = ArrayList<String>()
         if (noVersion.isNotEmpty()) warn.add(tr("нет версии под $baseVer/$loader: ", "no build for $baseVer/$loader: ") + noVersion.joinToString(", "))
+        if (kept.isNotEmpty()) warn.add(tr("оставлены старые версии, их требуют другие моды: ", "old versions kept, other mods need them: ") + kept.values.joinToString(", "))
         if (noDeps.isNotEmpty()) warn.add(tr("не хватает зависимостей: ", "missing dependencies: ") + noDeps.joinToString(", "))
         if (warn.isNotEmpty() || updated > 0 || added > 0) {
             val msg = (if (updated + added > 0) tr("Моды обновлены: $updated, зависимостей: $added. ", "Mods updated: $updated, dependencies: $added. ") else "") +

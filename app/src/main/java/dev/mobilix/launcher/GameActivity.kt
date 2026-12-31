@@ -65,6 +65,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         super.onCreate(savedInstanceState)
         mode = intent.getStringExtra("mode") ?: "game"
         if (mode == "game") {
+            try { startService(Intent(this, CloseWatcher::class.java)) } catch (_: Exception) {}
             val sp = getSharedPreferences("launcher", MODE_PRIVATE)
             Stats.begin(this, sp.getString("lastMc", "") ?: "", sp.getString("lastLd", "") ?: "")
             statsTick.postDelayed(object : Runnable { override fun run() { Stats.touch(this@GameActivity); statsTick.postDelayed(this, 60000) } }, 60000)

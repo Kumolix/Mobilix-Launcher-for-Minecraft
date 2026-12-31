@@ -49,6 +49,7 @@
             android:configChanges="orientation|screenSize|keyboardHidden|smallestScreenSize|screenLayout|uiMode"
             android:screenOrientation="sensorLandscape"
             android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen" />
+        <service android:name=".CloseWatcher" android:process=":game" android:exported="false" android:stopWithTask="false" />
         <activity
             android:name=".ControlsEditorActivity"
             android:exported="false"

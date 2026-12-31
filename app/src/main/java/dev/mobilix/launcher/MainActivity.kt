@@ -1097,7 +1097,13 @@ class MainActivity : Activity() {
             prefs.edit().putInt("renderPreset", 1).apply()
             Toast.makeText(this, tr("Профиль Renderlix «Sodium / Iris» включён", "Renderlix “Sodium / Iris” profile enabled"), Toast.LENGTH_LONG).show()
         }
-        d.show()
+        var shown: android.app.Dialog? = null
+        d.setView(TextView(this).apply {
+            text = tr("Сообщить об ошибке", "Report a bug"); textSize = 14f; setTextColor(Th.accent); gravity = Gravity.CENTER
+            setPadding(dp(10), dp(12), dp(10), dp(4))
+            setOnClickListener { shown?.dismiss(); reportBug(det) }
+        })
+        shown = d.show()
     }
 
     /** Ручной выбор: нажатие переключает галочку, «Отключить» переименовывает выбранные моды, «Вернуть» возвращает все отключённые. */
@@ -1594,10 +1600,12 @@ class MainActivity : Activity() {
         val cols = listOf(colA, colL, colG, colS)
         val cache = arrayOfNulls<View>(4)
         fun show(i: Int) {
+            val was = settingsTab
             settingsTab = i
             val v = cache[i] ?: ScrollView(this).apply { addView(cols[i]) }.also { cache[i] = it }
             holder.removeAllViews()
             holder.addView(v, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            slideIn(v, was, i)
         }
         box.addView(topTabs(listOf(tr("Оформление", "Look"), tr("Лаунчер", "Launcher"), tr("Игра", "Game"), tr("Специальное", "Special")), settingsTab) { show(it) })
         box.addView(holder, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
@@ -1657,28 +1665,65 @@ class MainActivity : Activity() {
         return box
     }
 
-    /** Вкладки сверху с подчёркиванием, как в соцсетях. */
+    /** Новое содержимое вкладки въезжает с той стороны, куда переключились. */
+    private fun slideIn(v: View, from: Int, to: Int) {
+        v.animate().cancel()
+        if (from == to) { v.alpha = 1f; v.translationX = 0f; return }
+        v.alpha = 0f; v.translationX = dp(if (to > from) 40 else -40).toFloat()
+        v.animate().alpha(1f).translationX(0f).setDuration(230L).start()
+    }
+
+    /** Вкладки сверху, подсветка переезжает: «Классика» — черта на полосе, «Новый» — залитая таблетка на карточке,
+     *  «Минимал» — короткая черта, «Стекло» — полупрозрачная капсула. Цвета берутся из текущей темы. */
     private fun topTabs(labels: List<String>, selected: Int, onPick: (Int) -> Unit): LinearLayout {
-        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Th.bar) }
+        val style = uiStyle()
+        val line = style == 0 || style == 2
+        val pad = if (style == 1 || style == 3) dp(4) else 0
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        if (style == 0) box.setBackgroundColor(Th.bar)
+        if (pad > 0) box.setPadding(dp(12), dp(8), dp(12), dp(4))
+        val frame = FrameLayout(this)
+        if (pad > 0) { frame.background = rr(Th.chip2, 18); frame.setPadding(pad, pad, pad, pad) }
+        val mark = View(this)
+        mark.background = GradientDrawable().apply {
+            setColor(if (style == 3) (Th.act and 0xFFFFFF) or 0x73000000 else Th.act)
+            cornerRadius = if (line) 0f else dp(14).toFloat()
+        }
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        val texts = ArrayList<TextView>(); val lines = ArrayList<View>()
-        fun paint(sel: Int) {
-            texts.forEachIndexed { i, t -> t.setTextColor(if (i == sel) Th.accent else Th.dim); t.typeface = if (i == sel) Typeface.DEFAULT_BOLD else Typeface.DEFAULT }
-            lines.forEachIndexed { i, v -> v.setBackgroundColor(if (i == sel) Th.act else 0) }
+        val texts = ArrayList<TextView>()
+        var current = selected
+        fun paint() = texts.forEachIndexed { i, t ->
+            val on = i == current
+            t.setTextColor(if (!on) Th.dim else if (line) Th.accent else if (style == 3) Th.text else Th.chipText)
+            t.typeface = if (on) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
         }
+        // метка лежит под подписями: на всю ячейку, а у «Минимала» — черта в половину ячейки
+        fun markX() = (row.width / labels.size * current + if (style == 2) row.width / labels.size / 4 else 0).toFloat()
         labels.forEachIndexed { i, l ->
-            val cell = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; isClickable = true; background = selT(Th.bar) }
-            val t = TextView(this).apply { text = l; textSize = if (labels.size > 3) 13f else 16f; gravity = Gravity.CENTER; maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END; setPadding(dp(2), dp(14), dp(2), dp(12)) }
-            val ln = View(this)
-            texts.add(t); lines.add(ln)
-            cell.addView(t, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-            cell.addView(ln, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(3)))
-            cell.setOnClickListener { paint(i); onPick(i) }
-            row.addView(cell, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            val t = TextView(this).apply {
+                text = l; textSize = if (labels.size > 3) 13f else if (style == 0) 16f else 15f; gravity = Gravity.CENTER; maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END; isClickable = true
+                setPadding(dp(2), dp(if (style == 0) 14 else 11), dp(2), dp(if (style == 0) 15 else 11))
+                setOnClickListener {
+                    if (current != i) { current = i; paint(); mark.animate().translationX(markX()).setDuration(230L).start(); onPick(i) }
+                }
+            }
+            texts.add(t)
+            row.addView(t, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         }
-        box.addView(row)
-        box.addView(View(this).apply { setBackgroundColor(Th.line) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)))
-        paint(selected)
+        val lineH = dp(if (style == 0) 3 else 2)
+        frame.addView(mark, FrameLayout.LayoutParams(0, if (line) lineH else 0, if (line) Gravity.BOTTOM else Gravity.TOP))
+        frame.addView(row, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        row.addOnLayoutChangeListener { v, l, _, r, _, _, _, _, _ ->
+            val cell = (r - l) / labels.size
+            val w = if (style == 2) cell / 2 else cell
+            val h = if (line) lineH else v.height
+            val lp = mark.layoutParams
+            if (lp.width != w || lp.height != h) mark.post { lp.width = w; lp.height = h; mark.layoutParams = lp; mark.translationX = markX() }
+        }
+        box.addView(frame)
+        if (style == 0) box.addView(View(this).apply { setBackgroundColor(Th.line) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)))
+        paint()
         return box
     }
 
@@ -1687,10 +1732,12 @@ class MainActivity : Activity() {
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val holder = FrameLayout(this)
         val cache = arrayOfNulls<View>(3)
+        var shown = start
         fun show(i: Int) {
             val v = cache[i] ?: when (i) { 0 -> versionsPage(); 1 -> modsCatalogPage(); else -> buildsPage() }.also { cache[i] = it }
             holder.removeAllViews()
             holder.addView(v, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            slideIn(v, shown, i); shown = i
         }
         box.addView(topTabs(listOf(tr("Версии", "Versions"), tr("Каталог", "Catalog"), tr("Сборки", "Builds")), start) { show(it) })
         box.addView(holder, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))

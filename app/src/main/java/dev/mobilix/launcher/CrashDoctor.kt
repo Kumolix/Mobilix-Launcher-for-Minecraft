@@ -38,10 +38,12 @@ object CrashDoctor {
             val j = JSONObject(s.readText())
             val start = j.getLong("start"); val gd = File(j.getString("gameDir"))
             val ended = File(root, "game-session.ended").exists()
+            val closed = WorldBackup.closedMarker(root).exists()   // hs_err при смахивании — не вылет; отчёт о крэше остаётся вылетом
             val crashReport = latestCrashReport(gd, start)
             val hs = File(gd, "hs_err.log").takeIf { it.exists() && it.lastModified() >= start - 5000 }
             when {
                 crashReport != null -> Detected(gd, start, "crash")
+                closed -> null
                 hs != null -> Detected(gd, start, "native")
                 !ended && System.currentTimeMillis() - start > 20000 && killedBySystem(ctx, start) -> Detected(gd, start, "killed")
                 else -> null

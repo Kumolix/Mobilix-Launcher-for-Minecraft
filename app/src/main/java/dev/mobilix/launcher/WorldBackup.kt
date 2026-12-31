@@ -26,6 +26,8 @@ object WorldBackup {
 
     private fun session(root: File) = File(root, "game-session.json")
     fun endedMarker(root: File) = File(root, "game-session.ended")
+    /** Игрок сам смахнул игру из недавних: это не вылет. */
+    fun closedMarker(root: File) = File(root, "game-session.closed")
     private fun backupDir(root: File, key: String) = File(root, "backups/$key")
 
     /** Ключ папки игры: имя папки сборки или имя папки версии. */
@@ -34,6 +36,7 @@ object WorldBackup {
     fun begin(root: File, gameDir: File) {
         try {
             endedMarker(root).delete()
+            closedMarker(root).delete()
             session(root).writeText(JSONObject().put("gameDir", gameDir.path).put("start", System.currentTimeMillis()).toString())
         } catch (_: Exception) {}
     }

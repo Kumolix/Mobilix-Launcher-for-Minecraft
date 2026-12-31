@@ -85,6 +85,8 @@ internal fun MainActivity.logPreviousRun(root: File) {
     } catch (_: Exception) {}
     dirs.filter { it.name == "game" || it.name.startsWith("game-") || it.parentFile?.name == "builds" }.forEach { d ->
         val hs = File(d, "hs_err.log")
+        val closed = WorldBackup.closedMarker(root)
+        if (hs.exists() && closed.exists() && hs.lastModified() >= closed.lastModified() - 10000) hs.renameTo(File(d, "hs_err.old"))
         if (hs.exists()) {
             log("=== Предыдущий запуск упал (${d.name}/hs_err.log), начало: ===")
             try { hs.readLines().take(40).forEach { log("  $it") } } catch (_: Exception) {}
@@ -144,6 +146,8 @@ internal fun MainActivity.logLastNativeExit() {
         if (g.reason != android.app.ApplicationExitInfo.REASON_CRASH_NATIVE && g.reason != android.app.ApplicationExitInfo.REASON_SIGNALED &&
             g.reason != android.app.ApplicationExitInfo.REASON_CRASH && g.reason != android.app.ApplicationExitInfo.REASON_LOW_MEMORY) return
         if (prefs.getLong("exitLogged", 0L) == g.timestamp) return
+        val closed = WorldBackup.closedMarker(dataRoot())
+        if (closed.exists() && Math.abs(g.timestamp - closed.lastModified()) < 10000) return
         prefs.edit().putLong("exitLogged", g.timestamp).apply()
         log("=== Прошлая игра завершилась аварийно: причина ${g.reason}, статус ${g.status}, ${g.description ?: "-"} ===")
         val st = if (g.reason == android.app.ApplicationExitInfo.REASON_CRASH_NATIVE) g.traceInputStream else null
